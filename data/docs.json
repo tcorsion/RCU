@@ -68,6 +68,13 @@
     "desc": "Schéma de principe de la sous-station mono-échangeur haute performance côté réseau ELM.",
     "tags": "schéma, principe, HP, mono-échangeur, ELM",
     "icon": "🗺️"
+  },
+  {
+    "file": "cr-marquage-piquetage.pdf",
+    "title": "CR de marquage-piquetage (modèle NF S70 003-1)",
+    "desc": "Compte rendu type de marquage-piquetage : contexte administratif, chantier, recommandations et localisation des ouvrages (classes de précision A/B/C), visas. Modèle repris dans l'outil « Marquage » de l'appli.",
+    "tags": "marquage, piquetage, NF S70 003-1, classe de précision, DICT, travaux, modèle CR",
+    "icon": "📍"
   }
 ]
 

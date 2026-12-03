@@ -145,10 +145,10 @@ const DB = {
   open() {
     return new Promise((res, rej) => {
       if (DB.db) return res(DB.db);
-      const rq = indexedDB.open('chauffage-urbain', 2);
+      const rq = indexedDB.open('chauffage-urbain', 3);
       rq.onupgradeneeded = () => {
         const db = rq.result;
-        for (const s of ['inspections', 'projets', 'avancements']) {
+        for (const s of ['inspections', 'projets', 'avancements', 'marquages']) {
           if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
         }
       };
@@ -224,6 +224,7 @@ Routes.accueil = async function () {
   const insp = await DB.all('inspections');
   const projets = await DB.all('projets');
   const avancements = await DB.all('avancements');
+  const marquages = await DB.all('marquages');
   const last = insp.slice(0, 3);
 
   // ---- données du tableau de bord ----
@@ -249,6 +250,7 @@ Routes.accueil = async function () {
     accueil: "Vue d'ensemble de l'application",
     projets: `${projets.length} fiche(s) projet — retrouver toutes les infos d'un chantier`,
     avancement: `${avancements.length} point(s) d'avancement des travaux`,
+    marquages: `${marquages.length} CR de marquage-piquetage enregistré(s)`,
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
     inspection: 'Check-list de sous-station (mars 2023) à remplir sur le terrain',
     rapports: `${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV`,
@@ -267,6 +269,7 @@ Routes.accueil = async function () {
         <div class="stat"><span class="n">${insp.length}</span><span class="l">inspection(s)</span></div>
         <div class="stat"><span class="n" style="color:var(--ko)">${ncTotal}</span><span class="l">non-conformité(s)</span></div>
         <div class="stat"><span class="n">${projets.length}</span><span class="l">projet(s)</span></div>
+        <div class="stat"><span class="n">${marquages.length}</span><span class="l">marquage(s)</span></div>
         <div class="stat"><span class="n">${avMoyen !== null ? avMoyen + ' %' : '—'}</span><span class="l">avancement moyen</span></div>
       </div>
       ${Object.keys(etats).length ? `<p class="small muted" style="margin:8px 0 0">Projets par état : ${Object.entries(etats).map(([e, n]) => esc(e) + ' : ' + n).join(' · ')}</p>` : ''}
@@ -326,7 +329,7 @@ Routes.accueil = async function () {
   // recherche globale
   const gs = $('#global-search', view);
   const gr = $('#global-results', view);
-  if (gs && gr) gs.addEventListener('input', () => renderGlobalSearch(gs.value.trim().toLowerCase(), gr, { insp, projets, avancements, data }));
+  if (gs && gr) gs.addEventListener('input', () => renderGlobalSearch(gs.value.trim().toLowerCase(), gr, { insp, projets, avancements, marquages, data }));
 
   // carte PIN
   renderPinZone();
@@ -395,20 +398,22 @@ function computeStats(r) {
 /* ---------- recherche globale (accueil) ---------- */
 function renderGlobalSearch(q, container, ctx) {
   if (!q) { container.innerHTML = ''; return; }
-  const { insp, projets, avancements, data } = ctx;
+  const { insp, projets, avancements, marquages, data } = ctx;
   const docs = data.docs.filter(d => (d.title + ' ' + (d.desc || '') + ' ' + (d.tags || '')).toLowerCase().includes(q));
   const fiches = data.fiches.filter(f => (f.title + ' ' + f.tags + ' ' + f.body.replace(/<[^>]+>/g, ' ')).toLowerCase().includes(q));
   const pr = projets.filter(p => (p.title || '').toLowerCase().includes(q) || JSON.stringify(p.values || {}).toLowerCase().includes(q));
   const av = avancements.filter(a => (a.title || '').toLowerCase().includes(q) || JSON.stringify(a.values || {}).toLowerCase().includes(q));
   const ins = insp.filter(r => (r.header?.site || '').toLowerCase().includes(q) || (r.header?.projetNom || '').toLowerCase().includes(q) || JSON.stringify(r.answers || {}).toLowerCase().includes(q));
+  const mq = (marquages || []).filter(m => (m.title || '').toLowerCase().includes(q) || JSON.stringify(m.values || {}).toLowerCase().includes(q));
   const sect = (label, items) => items.length ? `<h4 class="gs-sect">${label} (${items.length})</h4><div class="list" style="margin-bottom:14px">${items.join('')}</div>` : '';
   container.innerHTML =
     sect('📄 Documents', docs.map(d => `<a class="list-item" href="docs/${encodeURIComponent(d.file)}" target="_blank" rel="noopener"><span class="doc-ico">${d.icon || '📄'}</span><span class="grow"><span class="title">${esc(d.title)}</span><br><span class="meta">${esc(d.tags || '')}</span></span><span class="badge na">PDF</span></a>`)) +
     sect('📝 Fiches de synthèse', fiches.map(f => `<a class="list-item" href="#/fiche/${encodeURIComponent(f.id)}"><span class="doc-ico">📝</span><span class="grow"><span class="title">${esc(f.title)}</span><br><span class="meta">${esc(f.tags || '')}</span></span></a>`)) +
     sect('📁 Projets', pr.map(p => `<a class="list-item" href="#/projets/voir/${encodeURIComponent(p.id)}"><span class="doc-ico">📁</span><span class="grow"><span class="title">${esc(p.values?.nom || p.title || p.id)}</span><br><span class="meta">${[p.values?.ville, p.values?.etat].filter(Boolean).map(esc).join(' · ')}</span></span></a>`)) +
     sect('🚧 Avancements', av.map(a => `<a class="list-item" href="#/avancement/voir/${encodeURIComponent(a.id)}"><span class="doc-ico">🚧</span><span class="grow"><span class="title">${esc(a.title || 'Point d\'avancement')}</span><br><span class="meta">${esc(a.values?.date || '')}</span></span></a>`)) +
-    sect('🦺 Inspections', ins.map(r => renderInspItem(r)));
-  if (!docs.length && !fiches.length && !pr.length && !av.length && !ins.length) {
+    sect('🦺 Inspections', ins.map(r => renderInspItem(r))) +
+    sect('📍 Marquages', mq.map(m => `<a class="list-item" href="#/marquages/voir/${encodeURIComponent(m.id)}"><span class="doc-ico">📍</span><span class="grow"><span class="title">${esc(m.title || 'CR marquage')}</span><br><span class="meta">${esc(m.values?.lieu || '').split('\n')[0]}</span></span></a>`));
+  if (!docs.length && !fiches.length && !pr.length && !av.length && !ins.length && !mq.length) {
     container.innerHTML = `<div class="empty"><span class="ico">🔍</span>Aucun résultat pour « ${esc(q)} ».</div>`;
   }
 }
@@ -687,6 +692,8 @@ function fieldHtml(f, val, projets) {
       const opts = (projets || []).map(p => `<option value="${esc(p.id)}" ${String(v) === p.id ? 'selected' : ''}>${esc(p.values?.nom || p.id)}</option>`).join('');
       return `<div class="field"><label>${lab}</label><select id="fld-${esc(f.id)}"><option value="">— choisir un projet enregistré —</option>${opts}</select></div>`;
     }
+    case 'heading':
+      return `<div style="grid-column:1/-1"><h3 class="sec-title">${lab}</h3></div>`;
     case 'contacts': {
       const list = Array.isArray(v) ? v : [];
       const blocHtml = (c) => `
@@ -694,11 +701,11 @@ function fieldHtml(f, val, projets) {
           <div class="grid2">
             ${(f.subfields || []).map(sf => `<div class="field"><label>${esc(sf.label)}</label><input type="${esc(sf.type || 'text')}" class="c-in" data-k="${esc(sf.id)}" value="${esc(c?.[sf.id] ?? '')}" placeholder="${esc(sf.placeholder || sf.label)}"></div>`).join('')}
           </div>
-          <button type="button" class="btn ghost c-del" style="padding:6px 12px">✕ Retirer ce contact</button>
+          <button type="button" class="btn ghost c-del" style="padding:6px 12px">${esc(f.delLabel || '✕ Retirer')}</button>
         </div>`;
-      return `<div class="field"><label>${lab}</label>
-        <div id="fld-contacts">${list.map(blocHtml).join('')}</div>
-        <button type="button" class="btn secondary c-add">➕ Ajouter un contact</button>
+      return `<div class="field" style="grid-column:1/-1"><label>${lab}</label>
+        <div id="fld-${esc(f.id)}">${list.map(blocHtml).join('')}</div>
+        <button type="button" class="btn secondary c-add">${esc(f.addLabel || '➕ Ajouter')}</button>
       </div>`;
     }
     case 'postes': {
@@ -728,12 +735,13 @@ function fieldHtml(f, val, projets) {
 }
 
 function readField(f) {
+  if (f.type === 'heading') return undefined;
   if (f.type === 'photos') {
     const el = $('#fld-' + f.id);
     try { return JSON.parse(el ? el.value : '[]'); } catch (e) { return []; }
   }
   if (f.type === 'contacts') {
-    const box = $('#fld-contacts');
+    const box = $('#fld-' + f.id);
     if (!box) return [];
     return $$('.c-bloc', box).map(b => {
       const o = {};
@@ -766,7 +774,15 @@ function formTitleOf(def, values) {
     const p = values.projetLibre || values.projet || '';
     return 'Point du ' + (values.date || '…') + (p ? ' — ' + p : '');
   }
+  if (def.id === 'marquage') {
+    const d = values.dateHeure ? ' du ' + String(values.dateHeure).replace('T', ' ') : '';
+    return (values.lieu ? values.lieu.split('\n')[0] : 'CR marquage-piquetage') + d;
+  }
   return values[def.listTitle] || def.title;
+}
+
+function listRouteOf(def) {
+  return def.listRoute || (def.id === 'projet' ? 'projets' : 'avancement');
 }
 
 /* ---------- Liste (projets ou avancement) ---------- */
@@ -776,6 +792,7 @@ function listView(defId) {
     const def = data.forms[defId];
     const items = await DB.all(def.store);
     const projets = await DB.all('projets');
+    const listRoute = listRouteOf(def);
 
     function render() {
       const q = ($('#search')?.value || '').toLowerCase();
@@ -784,10 +801,10 @@ function listView(defId) {
         <h2 class="page-title">${def.ico} ${esc(def.title)}</h2>
         <p class="page-sub">${esc(def.desc)}</p>
         <div class="btn-row" style="margin-bottom:12px">
-          <a class="btn" href="#/${defId === 'projet' ? 'projets' : 'avancement'}/nouveau">➕ Nouveau</a>
+          <a class="btn" href="#/${listRoute}/nouveau">➕ Nouveau</a>
           <button class="btn ghost" id="btn-export-all">⬇ Exporter tout (JSON)</button>
         </div>
-        <input id="search" class="search" type="search" placeholder="Rechercher dans les ${defId === 'projet' ? 'fiches projet' : 'points d\'avancement'}…" value="${esc($('#search')?.value || '')}">
+        <input id="search" class="search" type="search" placeholder="Rechercher dans les ${esc(def.listPlural || 'enregistrements')}…" value="${esc($('#search')?.value || '')}">
         ${filtered.length ? `<div class="list">${filtered.map(it => {
           const title = formTitleOf(def, it.values);
           let meta = fmtDate(it.createdAt);
@@ -797,7 +814,7 @@ function listView(defId) {
             meta = [it.values.date, pn, it.values.avancementGlobal != null ? it.values.avancementGlobal + ' %' : ''].filter(Boolean).join(' · ');
           }
           return `
-          <a class="list-item" href="#/${defId === 'projet' ? 'projets' : 'avancement'}/voir/${encodeURIComponent(it.id)}">
+          <a class="list-item" href="#/${listRoute}/voir/${encodeURIComponent(it.id)}">
             <span class="doc-ico">${def.ico}</span>
             <span class="grow"><span class="title">${esc(title)}</span><br><span class="meta">${esc(meta)}</span></span>
             <span class="badge na">${esc(def.title)}</span>
@@ -847,6 +864,7 @@ async function collectAll() {
     inspections: await DB.all('inspections'),
     projets: await DB.all('projets'),
     avancements: await DB.all('avancements'),
+    marquages: await DB.all('marquages'),
     deleted: deletedList(),
   };
 }
@@ -855,7 +873,7 @@ async function collectAll() {
    Règle : par id, la version avec l'updatedAt le plus récent gagne ; les suppressions se propagent. */
 async function applyPayload(obj) {
   let upsert = 0, suppr = 0;
-  for (const store of ['inspections', 'projets', 'avancements']) {
+  for (const store of ['inspections', 'projets', 'avancements', 'marquages']) {
     const local = await DB.all(store);
     const byId = new Map(local.map(x => [x.id, x]));
     for (const rec of (obj[store] || [])) {
@@ -951,10 +969,10 @@ function formReadView(defId, id) {
     const def = data.forms[defId];
     const rec = await DB.get(def.store, id);
     if (!rec) {
-      view.innerHTML = '<div class="empty">Enregistrement introuvable. <a href="#/' + (defId === 'projet' ? 'projets' : 'avancement') + '">Retour</a></div>';
+      view.innerHTML = '<div class="empty">Enregistrement introuvable. <a href="#/' + listRouteOf(def) + '">Retour</a></div>';
       return;
     }
-    const listRoute = defId === 'projet' ? 'projets' : 'avancement';
+    const listRoute = listRouteOf(def);
 
     let projetNom = '';
     if (def.id === 'avancement' && rec.values.projet) {
@@ -991,15 +1009,16 @@ function formReadView(defId, id) {
     const rowsHtml = def.fields.map(f => {
       let v = rec.values[f.id];
       if (f.type === 'select-projets') v = projetNom || v || '—';
+      if (f.type === 'heading') {
+        return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + '</th></tr>';
+      }
       if (f.type === 'contacts') {
         const cs = Array.isArray(v) ? v : [];
         const inner = cs.length
           ? '<ul style="margin:0;padding-left:16px">' + cs.map(c =>
-              '<li><strong>' + esc(c.nom || '—') + '</strong>' +
-              (c.role ? ' · ' + esc(c.role) : '') +
-              (c.tel ? ' · 📞 ' + esc(c.tel) : '') +
-              (c.mail ? ' · ✉️ <a href="mailto:' + esc(c.mail) + '">' + esc(c.mail) + '</a>' : '') +
-              '</li>').join('') + '</ul>'
+              '<li>' + (f.subfields || []).map(sf =>
+                c[sf.id] ? '<strong>' + esc(sf.label) + ' :</strong> ' + esc(c[sf.id]) : ''
+              ).filter(Boolean).join(' · ') + '</li>').join('') + '</ul>'
           : '<span class="muted">—</span>';
         return '<tr><th style="width:40%">' + esc(f.label) + '</th><td>' + inner + '</td></tr>';
       }
@@ -1071,7 +1090,11 @@ function formEditView(defId, existingId) {
     }
     if (!rec && def.id === 'avancement' && !values.date) values.date = new Date().toISOString().slice(0, 10);
     if (!rec && def.id === 'avancement' && !values.redacteur) values.redacteur = localStorage.getItem('cu_technicien') || '';
-    const listRoute = defId === 'projet' ? 'projets' : 'avancement';
+    if (!rec && def.id === 'marquage') {
+      if (!values.dateHeure) values.dateHeure = new Date().toISOString().slice(0, 16);
+      if (!values.redacteur) values.redacteur = localStorage.getItem('cu_technicien') || '';
+    }
+    const listRoute = listRouteOf(def);
 
     view.innerHTML = `
       <p class="no-print"><a href="#/${listRoute}">← Retour à la liste</a></p>
@@ -1088,20 +1111,20 @@ function formEditView(defId, existingId) {
       </div>
     `;
 
-    // champ "contacts" dynamique : ajouter / retirer
-    const contactsDef = def.fields.find(f => f.type === 'contacts');
-    if (contactsDef) {
+    // champs "contacts" dynamiques : ajouter / retirer (un ou plusieurs champs par formulaire)
+    for (const contactsDef of def.fields.filter(f => f.type === 'contacts')) {
+      const box = $('#fld-' + contactsDef.id, view);
+      if (!box) continue;
       const bindDel = (btn) => { btn.onclick = () => btn.closest('.c-bloc').remove(); };
-      $$('.c-del', view).forEach(bindDel);
-      const addBtn = $('.c-add', view);
+      $$('.c-del', box).forEach(bindDel);
+      const addBtn = $('.c-add', box.parentElement);
       if (addBtn) addBtn.onclick = () => {
-        const box = $('#fld-contacts', view);
         const div = document.createElement('div');
         div.className = 'c-bloc';
         div.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff';
         const fields = contactsDef.subfields.map(sf =>
           `<div class="field"><label>${esc(sf.label)}</label><input type="${esc(sf.type || 'text')}" class="c-in" data-k="${esc(sf.id)}" placeholder="${esc(sf.placeholder || sf.label)}"></div>`).join('');
-        div.innerHTML = `<div class="grid2">${fields}</div><button type="button" class="btn ghost c-del" style="padding:6px 12px">✕ Retirer ce contact</button>`;
+        div.innerHTML = `<div class="grid2">${fields}</div><button type="button" class="btn ghost c-del" style="padding:6px 12px">${esc(contactsDef.delLabel || '✕ Retirer')}</button>`;
         box.appendChild(div);
         bindDel($('.c-del', div));
         const first = $('.c-in', div);
@@ -1157,7 +1180,7 @@ function formEditView(defId, existingId) {
     $('#btn-save', view).onclick = async () => {
       const vals = {};
       for (const f of def.fields) vals[f.id] = readField(f);
-      if (def.id === 'avancement' && vals.redacteur) localStorage.setItem('cu_technicien', vals.redacteur);
+      if ((def.id === 'avancement' || def.id === 'marquage') && vals.redacteur) localStorage.setItem('cu_technicien', vals.redacteur);
       const now = new Date().toISOString();
       const record = {
         id: rec ? rec.id : def.id + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
@@ -1183,6 +1206,10 @@ Routes.avancement = listView('avancement');
 Routes['avancement/nouveau'] = function (id) { return formEditView('avancement', id || null)(); };
 Routes['avancement/voir'] = function (id) { return formReadView('avancement', id)(); };
 
+Routes.marquages = listView('marquage');
+Routes['marquages/nouveau'] = function (id) { return formEditView('marquage', id || null)(); };
+Routes['marquages/voir'] = function (id) { return formReadView('marquage', id)(); };
+
 /* ---------- Rapports ---------- */
 Routes.rapports = async function () {
   const insp = await DB.all('inspections');
@@ -1201,6 +1228,7 @@ const TABS = [
   { route: 'accueil', ico: '🏠', label: 'Accueil' },
   { route: 'projets', ico: '📁', label: 'Projets' },
   { route: 'avancement', ico: '🚧', label: 'Avancement' },
+  { route: 'marquages', ico: '📍', label: 'Marquage' },
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
   { route: 'rapports', ico: '📋', label: 'Rapports' },
@@ -1235,6 +1263,9 @@ async function router() {
     else if (route === 'avancement' && !params[0]) await Routes.avancement();
     else if (route === 'avancement' && params[0] === 'nouveau') await Routes['avancement/nouveau'](params[1]);
     else if (route === 'avancement' && params[0] === 'voir') await Routes['avancement/voir'](decodeURIComponent(params[1] || ''));
+    else if (route === 'marquages' && !params[0]) await Routes.marquages();
+    else if (route === 'marquages' && params[0] === 'nouveau') await Routes['marquages/nouveau'](params[1]);
+    else if (route === 'marquages' && params[0] === 'voir') await Routes['marquages/voir'](decodeURIComponent(params[1] || ''));
     else if (route === 'inspection' && !params[0]) await Routes.inspection();
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();

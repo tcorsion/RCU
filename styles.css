@@ -340,3 +340,7 @@ html.dark .rep.sel-na { background: rgba(214,211,209,.18); }
 html.dark .toast { background: #e7e5e4; color: #1c1917; }
 html.dark .qr-wrap canvas { background: #fff; }
 html.dark .seg button { background: var(--card); }
+
+/* titres de section des formulaires (ex. CR marquage-piquetage) */
+.sec-title{grid-column:1/-1;margin:14px 0 6px;padding-bottom:4px;border-bottom:2px solid var(--orange);font-size:1.05rem}
+
