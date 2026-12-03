@@ -161,8 +161,7 @@ const DB = {
     return new Promise((res, rej) => {
       const tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).put(obj);
-      tx.oncomplete = () => { res(); schedulePush(); };
-      tx.onerror = () => rej(tx.error);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
     });
   },
   async get(store, id) {
@@ -185,8 +184,7 @@ const DB = {
     return new Promise((res, rej) => {
       const tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).delete(id);
-      tx.oncomplete = () => { res(); schedulePush(); };
-      tx.onerror = () => rej(tx.error);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
     });
   }
 };
@@ -287,24 +285,21 @@ Routes.accueil = async function () {
     </div>
 
     <div class="card" style="margin-top:18px">
-      <h3>🔄 Synchronisation & sauvegarde</h3>
-      <p class="muted small">Tes données restent sur cet appareil. Exporte-les en JSON pour les transférer vers un autre appareil (téléphone ↔ ordinateur), ou synchronise automatiquement si l'appli est servie par le serveur local du PC (même Wi-Fi).</p>
-      <div id="host-info" class="small" style="background:var(--orange-light);border-radius:10px;padding:10px 12px;margin-bottom:10px">🖥️ Adresse de cet ordinateur : chargement…</div>
+      <h3>💾 Sauvegarde & partage de fichier</h3>
+      <p class="muted small">Tes données restent sur cet appareil. Pour passer tes données d'un appareil à l'autre (téléphone ↔ ordinateur), exporte un fichier JSON ici, envoie-le (AirDrop, WhatsApp, e-mail, clé USB…) et importe-le sur l'autre appareil. L'import <strong>fusionne</strong> : les enregistrements plus récents gagnent, rien n'est écrasé.</p>
       <div class="btn-row">
-        <button class="btn secondary" id="btn-export-all-data">⬇ Exporter mes données</button>
-        <button class="btn secondary" id="btn-import-data">⬆ Importer un fichier…</button>
-        <button class="btn secondary" id="btn-test-sync">🧪 Tester la connexion</button>
-        <button class="btn" id="btn-sync">🔄 Synchroniser</button>
+        <button class="btn secondary" id="btn-export-all-data">⬇ Exporter mes données (JSON)</button>
+        <button class="btn" id="btn-import-data">⬆ Importer un fichier…</button>
       </div>
-      <div class="field" style="margin-top:10px">
-        <label for="sync-url">URL du serveur de synchro (vide = ce serveur-ci)</label>
-        <input type="text" id="sync-url" placeholder="ex. http://192.168.0.7:8765  (l'appli ajoute /api/sync tout seul)" value="${esc(localStorage.getItem('cu_sync_url') || '')}">
-        <div id="sync-test-result" class="small" style="margin-top:6px"></div>
-      </div>
-      <p class="muted small" style="margin-top:8px">📱 <strong>Depuis le téléphone :</strong> même Wi-Fi que le PC → <strong>scanne le QR code</strong> affiché dans la carte 🖥️ ci-dessus (ou ouvre <code>http://&lt;IP-du-PC&gt;:8765/</code> dans Safari) → l'appli s'ouvre, le champ URL se pré-remplit tout seul → « 🧪 Tester » puis « 🔄 Synchroniser ».<br>
-      <em>Sur le téléphone, ne passe pas par la version https (GitHub Pages) : Safari bloque les appels vers un PC en http depuis une page https.</em> Si le pare-feu Windows demande l'autorisation, clique « Autoriser l'accès ». En cas de blocage : « ⬇ Exporter mes données » sur un appareil, « ⬆ Importer » sur l'autre.<br>
-      🍎 <em>iPhone/iPad : ouvre cette page dans un onglet <strong>normal</strong> (pas navigation privée) puis « Ajouter à l'écran d'accueil » — Safari efface tout à la fermeture d'un onglet privé, et les données restent liées à cette origine (<code>http://&lt;IP&gt;:8765</code>), pas à la version https.</em> Chaque enregistrement est aussi envoyé automatiquement au PC en arrière-plan quand une URL de synchro est renseignée.</p>
+      <p class="muted small" style="margin-top:8px">📁 Pour ne transférer <strong>que les projets</strong> : onglet Projets → « ⬇ Exporter mes projets » / « ⬆ Importer des projets… ».<br>
+      🍎 <em>iPhone/iPad : ouvre cette page dans un onglet <strong>normal</strong> (pas navigation privée) puis « Ajouter à l'écran d'accueil » — Safari efface tout à la fermeture d'un onglet privé.</em></p>
       <input type="file" id="file-import" accept="application/json,.json" style="display:none">
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>🖥️ Ouvrir l'appli sur un autre appareil (même Wi-Fi)</h3>
+      <div id="host-info" class="small" style="background:var(--orange-light);border-radius:10px;padding:10px 12px">🖥️ Adresse de cet ordinateur : chargement…</div>
+      <p class="muted small" style="margin:8px 0 0">Scanne le QR code avec le téléphone (même Wi-Fi que le PC) pour ouvrir l'appli directement. Les données de chaque appareil restent chez lui : passe par le partage de fichier ci-dessus pour les transférer.</p>
     </div>
 
     <div class="card" style="margin-top:18px">
@@ -323,11 +318,6 @@ Routes.accueil = async function () {
   $('#btn-export-all-data', view).onclick = exportAllData;
   $('#btn-import-data', view).onclick = () => $('#file-import', view).click();
   $('#file-import', view).onchange = (e) => { if (e.target.files[0]) importAllFromFile(e.target.files[0]); e.target.value = ''; };
-  $('#btn-sync', view).onclick = syncNow;
-  const bts = $('#btn-test-sync', view);
-  if (bts) bts.onclick = testSyncUrl;
-  const su = $('#sync-url', view);
-  if (su) su.oninput = (e) => localStorage.setItem('cu_sync_url', e.target.value.trim());
 
   // recherche globale
   const gs = $('#global-search', view);
@@ -348,16 +338,13 @@ Routes.accueil = async function () {
         el.innerHTML = `🖥️ <strong>Cet ordinateur</strong> sert l'appli sur :<br>
           • depuis le PC : <code>${esc(info.pc)}</code><br>
           • depuis le réseau (téléphone) : <code id="lan-url">${esc(lan)}</code> <button type="button" class="btn ghost" id="copy-lan" style="padding:3px 10px">📋 copier</button><br>
-          • URL de synchro : <code>${esc(info.sync)}</code>
-          <div class="qr-wrap" style="margin-top:10px"><div id="qr-lan"></div><div class="small muted">📱 Scanne ce QR avec le téléphone (même Wi-Fi) : l'appli s'ouvre et l'URL de synchro se pré-remplit toute seule.</div></div>`;
+          <div class="qr-wrap" style="margin-top:10px"><div id="qr-lan"></div><div class="small muted">📱 Scanne ce QR avec le téléphone (même Wi-Fi) pour ouvrir l'appli.</div></div>`;
         const bc = $('#copy-lan', view);
         if (bc) bc.onclick = () => {
           const txt = lan;
           if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('📋 copié : ' + txt));
           else toast('À copier : ' + txt);
         };
-        // pré-remplir le champ URL de synchro si vide
-        if (su && !su.value) { su.value = info.sync; localStorage.setItem('cu_sync_url', info.sync); }
         // QR code de l'URL réseau pour ouvrir l'appli sur le téléphone en un scan
         if (window.QRCode && lan) {
           try {
@@ -374,7 +361,7 @@ Routes.accueil = async function () {
       const isLocal = h === 'localhost' || h === '127.0.0.1';
       el.innerHTML = isLocal
         ? '🖥️ Appli ouverte en local : <code>' + esc(location.origin) + '</code> (l\'adresse réseau s\'affiche quand le serveur local tourne)'
-        : '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code><br>URL de synchro proposée : <code>' + esc(location.origin + '/api/sync') + '</code>';
+        : '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code>';
     }
   })();
 };
@@ -813,7 +800,9 @@ function listView(defId) {
         <p class="page-sub">${esc(def.desc)}</p>
         <div class="btn-row" style="margin-bottom:12px">
           <a class="btn" href="#/${listRoute}/nouveau">➕ Nouveau</a>
-          <button class="btn ghost" id="btn-export-all">⬇ Exporter tout (JSON)</button>
+          <button class="btn ghost" id="btn-export-all">⬇ Exporter ${esc(def.listPlural || 'tout')} (JSON)</button>
+          <button class="btn ghost" id="btn-import">⬆ Importer un fichier…</button>
+          <input type="file" id="file-import-list" accept="application/json,.json" style="display:none">
         </div>
         <input id="search" class="search" type="search" placeholder="Rechercher dans les ${esc(def.listPlural || 'enregistrements')}…" value="${esc($('#search')?.value || '')}">
         ${filtered.length ? `<div class="list">${filtered.map(it => {
@@ -836,6 +825,22 @@ function listView(defId) {
       $('#search', view).addEventListener('input', render);
       const be = $('#btn-export-all', view);
       if (be) be.onclick = () => exportJson(def.store + '.json', items);
+      const bi = $('#btn-import', view);
+      if (bi) bi.onclick = () => $('#file-import-list', view).click();
+      const fi = $('#file-import-list', view);
+      if (fi) fi.onchange = async (e) => {
+        const f = e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        try {
+          const obj = JSON.parse(await f.text());
+          const payload = Array.isArray(obj) ? { [def.store]: obj } : obj;
+          if (!payload[def.store] || !Array.isArray(payload[def.store])) { toast('❌ Ce fichier ne contient pas de « ' + def.store + ' »'); return; }
+          const r = await applyPayload(payload);
+          toast('✅ Import : ' + r.upsert + ' enregistrement(s) fusionné(s), ' + r.suppr + ' suppression(s) propagée(s)');
+          render();
+        } catch (err) { toast('❌ Import impossible : ' + err.message); }
+      };
     }
     render();
   };
@@ -852,7 +857,7 @@ function exportJson(filename, obj) {
 }
 
 /* ============================================================
-   SYNCHRONISATION — export/import JSON + API serveur local
+   SAUVEGARDE — export/import JSON (partage de fichier entre appareils)
    ============================================================ */
 function deviceId() {
   let id = localStorage.getItem('cu_device');
@@ -910,92 +915,12 @@ function importAllFromFile(file) {
   file.text()
     .then(t => JSON.parse(t))
     .then(async (obj) => {
-      if (!obj || (!obj.inspections && !obj.projets && !obj.avancements)) { toast('❌ Fichier non reconnu (pas une sauvegarde Chauffage Urbain)'); return; }
+      if (!obj || (!obj.inspections && !obj.projets && !obj.avancements && !obj.marquages)) { toast('❌ Fichier non reconnu (pas une sauvegarde Chauffage Urbain)'); return; }
       const r = await applyPayload(obj);
       toast(`✅ Import : ${r.upsert} enregistrement(s) fusionné(s), ${r.suppr} suppression(s) propagée(s)`);
       router();
     })
     .catch(e => toast('❌ Import impossible : ' + e.message));
-}
-
-/* Normalise l'URL de synchro : ajoute /api/sync si manquante (ex. http://192.168.0.7:8765 -> .../api/sync) */
-function normalizeSyncUrl(raw) {
-  let u = (raw || '').trim();
-  if (!u) return location.origin.replace(/\/+$/, '') + '/api/sync';
-  u = u.replace(/\/+$/, '');
-  if (!/\/api\/sync$/i.test(u)) u += '/api/sync';
-  return u;
-}
-
-async function testSyncUrl() {
-  const base = normalizeSyncUrl(localStorage.getItem('cu_sync_url'));
-  const hostUrl = base.replace(/\/api\/sync$/i, '/api/host');
-  const el = $('#sync-test-result');
-  const say = (html, ok) => { if (el) { el.innerHTML = html; el.style.color = ok ? 'var(--ok)' : 'var(--ko)'; } };
-  say('🧪 Test de <code>' + esc(hostUrl) + '</code>…', true);
-  try {
-    const res = await fetch(hostUrl, { cache: 'no-store' });
-    if (!res.ok) { say('❌ Réponse HTTP ' + res.status + ' — le serveur ne répond pas sur cette URL (elle doit finir par <code>/api/host</code> ou <code>/api/sync</code>).', false); return; }
-    const info = await res.json();
-    say('✅ <strong>PC joignable</strong> : <code>' + esc(info.ip || '?') + ':' + esc(info.port || '?') + '</code> — tu peux lancer « 🔄 Synchroniser ».', true);
-  } catch (e) {
-    say('❌ PC injoignable (' + esc(e.message || 'erreur réseau') + '). Vérifie :<br>' +
-      '• le téléphone est sur le <strong>même Wi-Fi</strong> que le PC (pas en 4G/5G)<br>' +
-      '• le PC est allumé et le serveur tourne (raccourci bureau « Appli Chauffage Urbain »)<br>' +
-      '• le <strong>pare-feu Windows</strong> a autorisé le port (popup « Autoriser l\'accès »)<br>' +
-      '• l\'IP du PC n\'a pas changé (DHCP) — la recopier depuis la carte 🖥️ ci-dessus<br>' +
-      '• sur le téléphone, ouvrir directement <code>http://&lt;IP&gt;:' + esc((new URL(base)).port || '8765') + '/</code> (pas la version https GitHub Pages : Safari bloque les appels http depuis une page https)', false);
-  }
-}
-
-/* Push automatique en arrière-plan : chaque enregistrement/suppression est
-   envoyé au serveur de synchro (si une URL est configurée), comme ça les données
-   partent du téléphone même si l'appli est fermée juste après. */
-let pushing = false;
-function schedulePush() {
-  if (pushing) return;
-  const url = localStorage.getItem('cu_sync_url');
-  if (!url) return;
-  clearTimeout(schedulePush._t);
-  schedulePush._t = setTimeout(async () => {
-    pushing = true;
-    try {
-      const base = normalizeSyncUrl(url);
-      const payload = await collectAll();
-      const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      if (res.ok) {
-        const merged = await res.json();
-        await applyPayload(merged);   // récupère aussi ce que les autres ont déposé entre-temps
-      }
-    } catch (e) { /* hors-ligne ou serveur éteint : la synchro manuelle rattrapera */ }
-    pushing = false;
-  }, 1200);
-}
-
-async function syncNow() {
-  // URL de synchro personnalisable (PC en Wi-Fi), sinon origine actuelle ; /api/sync ajouté si besoin
-  const base = normalizeSyncUrl(localStorage.getItem('cu_sync_url'));
-  const su = $('#sync-url');
-  if (su && su.value.trim() !== base) su.value = base;
-  localStorage.setItem('cu_sync_url', base);
-  let res;
-  try {
-    const payload = await collectAll();
-    res = await fetch(base, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch (e) {
-    toast('❌ Synchro impossible vers ' + base + ' — clique d\'abord sur 🧪 Tester (même Wi-Fi, pare-feu, PC allumé), sinon utilise Exporter/Importer');
-    return;
-  }
-  if (!res.ok) { toast('❌ Synchro refusée (HTTP ' + res.status + ') depuis ' + base + ' — l\'URL doit finir par /api/sync'); return; }
-  const merged = await res.json();
-  const r = await applyPayload(merged);
-  const sent = ['inspections', 'projets', 'avancements', 'marquages'].reduce((n, s) => n + ((payload[s] || []).length), 0);
-  toast(`🔄 Synchro OK : ${sent} envoyé(s) depuis cet appareil, ${r.upsert} reçu(s)/mis à jour, ${r.suppr} suppression(s)`);
-  router();
 }
 
 /* ---------- Voir une fiche ---------- */
