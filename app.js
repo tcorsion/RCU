@@ -297,12 +297,6 @@ Routes.accueil = async function () {
     </div>
 
     <div class="card" style="margin-top:18px">
-      <h3>🖥️ Ouvrir l'appli sur un autre appareil (même Wi-Fi)</h3>
-      <div id="host-info" class="small" style="background:var(--orange-light);border-radius:10px;padding:10px 12px">🖥️ Adresse de cet ordinateur : chargement…</div>
-      <p class="muted small" style="margin:8px 0 0">Scanne le QR code avec le téléphone (même Wi-Fi que le PC) pour ouvrir l'appli directement. Les données de chaque appareil restent chez lui : passe par le partage de fichier ci-dessus pour les transférer.</p>
-    </div>
-
-    <div class="card" style="margin-top:18px">
       <h3>🔒 Verrouillage par code PIN</h3>
       <p class="muted small">Un code PIN verrouille l'application à chaque démarrage (les données restent locales sur l'appareil).</p>
       <div id="pin-zone"></div>
@@ -327,35 +321,6 @@ Routes.accueil = async function () {
   // carte PIN
   renderPinZone();
 
-  // afficher l'adresse de cet ordinateur (endpoint /api/host du serveur local)
-  (async () => {
-    const el = $('#host-info', view);
-    if (!el) return;
-    try {
-      const info = await fetchJsonUtf8('api/host');
-      if (info && (info.lan || info.pc)) {
-        const lan = info.lan || info.pc;
-        el.innerHTML = `🖥️ <strong>Cet ordinateur</strong> sert l'appli sur :<br>
-          • depuis le PC : <code>${esc(info.pc)}</code><br>
-          • depuis le réseau (téléphone) : <code id="lan-url">${esc(lan)}</code> <button type="button" class="btn ghost" id="copy-lan" style="padding:3px 10px">📋 copier</button>`;
-        const bc = $('#copy-lan', view);
-        if (bc) bc.onclick = () => {
-          const txt = lan;
-          if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('📋 copié : ' + txt));
-          else toast('À copier : ' + txt);
-        };
-      } else {
-        el.innerHTML = '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code>';
-      }
-    } catch (e) {
-      // hors serveur local (ex. github.io) : afficher l'hote courant
-      const h = location.hostname;
-      const isLocal = h === 'localhost' || h === '127.0.0.1';
-      el.innerHTML = isLocal
-        ? '🖥️ Appli ouverte en local : <code>' + esc(location.origin) + '</code> (l\'adresse réseau s\'affiche quand le serveur local tourne)'
-        : '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code>';
-    }
-  })();
 };
 
 function renderInspItem(r) {
