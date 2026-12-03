@@ -337,21 +337,13 @@ Routes.accueil = async function () {
         const lan = info.lan || info.pc;
         el.innerHTML = `🖥️ <strong>Cet ordinateur</strong> sert l'appli sur :<br>
           • depuis le PC : <code>${esc(info.pc)}</code><br>
-          • depuis le réseau (téléphone) : <code id="lan-url">${esc(lan)}</code> <button type="button" class="btn ghost" id="copy-lan" style="padding:3px 10px">📋 copier</button><br>
-          <div class="qr-wrap" style="margin-top:10px"><div id="qr-lan"></div><div class="small muted">📱 Scanne ce QR avec le téléphone (même Wi-Fi) pour ouvrir l'appli.</div></div>`;
+          • depuis le réseau (téléphone) : <code id="lan-url">${esc(lan)}</code> <button type="button" class="btn ghost" id="copy-lan" style="padding:3px 10px">📋 copier</button>`;
         const bc = $('#copy-lan', view);
         if (bc) bc.onclick = () => {
           const txt = lan;
           if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('📋 copié : ' + txt));
           else toast('À copier : ' + txt);
         };
-        // QR code de l'URL réseau pour ouvrir l'appli sur le téléphone en un scan
-        if (window.QRCode && lan) {
-          try {
-            const box = $('#qr-lan', view);
-            if (box) new QRCode(box, { text: lan, width: 160, height: 160, colorDark: '#000000', colorLight: '#ffffff' });
-          } catch (e) { console.warn('QR lan:', e); }
-        }
       } else {
         el.innerHTML = '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code>';
       }
@@ -952,20 +944,6 @@ function formReadView(defId, id) {
     }
 
     let qrHtml = '';
-    let qrUrl = '';
-    if (def.id === 'projet') {
-      let base = location.origin;
-      try {
-        const info = await fetchJsonUtf8('api/host');
-        if (info && info.lan) base = info.lan.replace(/\/+$/, '');
-      } catch (e) {}
-      qrUrl = base + location.pathname.replace(/index\.html$/, '') + '#/projets/voir/' + encodeURIComponent(rec.id);
-      qrHtml = '<div class="card no-print" style="margin-top:14px">' +
-        '<h3>📱 Ouvrir cette fiche sur un autre appareil</h3>' +
-        '<p class="muted small">Flash ce QR code avec un téléphone (même réseau / même appli) pour ouvrir directement cette fiche :</p>' +
-        '<div class="qr-wrap"><div id="qr-box"></div><div class="small muted qr-url">' + esc(qrUrl) + '</div></div>' +
-        '</div>';
-    }
 
     const rowsHtml = def.fields.map(f => {
       let v = rec.values[f.id];
@@ -1018,13 +996,6 @@ function formReadView(defId, id) {
     `;
 
     $('#btn-print', view).onclick = () => window.print();
-
-    if (def.id === 'projet' && window.QRCode && qrUrl) {
-      try {
-        const box = $('#qr-box', view);
-        if (box) new QRCode(box, { text: qrUrl, width: 200, height: 200, colorDark: '#000000', colorLight: '#ffffff' });
-      } catch (e) { console.warn('QR:', e); }
-    }
 
     $('#btn-export', view).onclick = () => exportJson(formTitleOf(def, rec.values).replace(/[^a-z0-9]+/gi, '_') + '.json', rec);
     $('#btn-del', view).onclick = async () => {

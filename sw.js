@@ -1,5 +1,5 @@
 /* Service worker — mode hors-ligne complet (app + documents PDF) */
-const CACHE = 'cu-app-v11';
+const CACHE = 'cu-app-v12';
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
