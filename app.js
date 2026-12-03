@@ -161,7 +161,8 @@ const DB = {
     return new Promise((res, rej) => {
       const tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).put(obj);
-      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      tx.oncomplete = () => { res(); schedulePush(); };
+      tx.onerror = () => rej(tx.error);
     });
   },
   async get(store, id) {
@@ -184,7 +185,8 @@ const DB = {
     return new Promise((res, rej) => {
       const tx = db.transaction(store, 'readwrite');
       tx.objectStore(store).delete(id);
-      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      tx.oncomplete = () => { res(); schedulePush(); };
+      tx.onerror = () => rej(tx.error);
     });
   }
 };
@@ -299,8 +301,9 @@ Routes.accueil = async function () {
         <input type="text" id="sync-url" placeholder="ex. http://192.168.0.7:8765  (l'appli ajoute /api/sync tout seul)" value="${esc(localStorage.getItem('cu_sync_url') || '')}">
         <div id="sync-test-result" class="small" style="margin-top:6px"></div>
       </div>
-      <p class="muted small" style="margin-top:8px">📱 <strong>Depuis le téléphone :</strong> même Wi-Fi que le PC → ouvre directement <code>http://&lt;IP-du-PC&gt;:8765/</code> dans Safari (l'adresse s'affiche dans la carte 🖥️ ci-dessus) → le champ URL se pré-remplit tout seul → « 🧪 Tester » puis « 🔄 Synchroniser ».<br>
-      <em>Sur le téléphone, ne passe pas par la version https (GitHub Pages) : Safari bloque les appels vers un PC en http depuis une page https.</em> Si le pare-feu Windows demande l'autorisation, clique « Autoriser l'accès ». En cas de blocage : « ⬇ Exporter mes données » sur un appareil, « ⬆ Importer » sur l'autre.</p>
+      <p class="muted small" style="margin-top:8px">📱 <strong>Depuis le téléphone :</strong> même Wi-Fi que le PC → <strong>scanne le QR code</strong> affiché dans la carte 🖥️ ci-dessus (ou ouvre <code>http://&lt;IP-du-PC&gt;:8765/</code> dans Safari) → l'appli s'ouvre, le champ URL se pré-remplit tout seul → « 🧪 Tester » puis « 🔄 Synchroniser ».<br>
+      <em>Sur le téléphone, ne passe pas par la version https (GitHub Pages) : Safari bloque les appels vers un PC en http depuis une page https.</em> Si le pare-feu Windows demande l'autorisation, clique « Autoriser l'accès ». En cas de blocage : « ⬇ Exporter mes données » sur un appareil, « ⬆ Importer » sur l'autre.<br>
+      🍎 <em>iPhone/iPad : ouvre cette page dans un onglet <strong>normal</strong> (pas navigation privée) puis « Ajouter à l'écran d'accueil » — Safari efface tout à la fermeture d'un onglet privé, et les données restent liées à cette origine (<code>http://&lt;IP&gt;:8765</code>), pas à la version https.</em> Chaque enregistrement est aussi envoyé automatiquement au PC en arrière-plan quand une URL de synchro est renseignée.</p>
       <input type="file" id="file-import" accept="application/json,.json" style="display:none">
     </div>
 
@@ -345,7 +348,8 @@ Routes.accueil = async function () {
         el.innerHTML = `🖥️ <strong>Cet ordinateur</strong> sert l'appli sur :<br>
           • depuis le PC : <code>${esc(info.pc)}</code><br>
           • depuis le réseau (téléphone) : <code id="lan-url">${esc(lan)}</code> <button type="button" class="btn ghost" id="copy-lan" style="padding:3px 10px">📋 copier</button><br>
-          • URL de synchro : <code>${esc(info.sync)}</code>`;
+          • URL de synchro : <code>${esc(info.sync)}</code>
+          <div class="qr-wrap" style="margin-top:10px"><div id="qr-lan"></div><div class="small muted">📱 Scanne ce QR avec le téléphone (même Wi-Fi) : l'appli s'ouvre et l'URL de synchro se pré-remplit toute seule.</div></div>`;
         const bc = $('#copy-lan', view);
         if (bc) bc.onclick = () => {
           const txt = lan;
@@ -354,6 +358,13 @@ Routes.accueil = async function () {
         };
         // pré-remplir le champ URL de synchro si vide
         if (su && !su.value) { su.value = info.sync; localStorage.setItem('cu_sync_url', info.sync); }
+        // QR code de l'URL réseau pour ouvrir l'appli sur le téléphone en un scan
+        if (window.QRCode && lan) {
+          try {
+            const box = $('#qr-lan', view);
+            if (box) new QRCode(box, { text: lan, width: 160, height: 160, colorDark: '#000000', colorLight: '#ffffff' });
+          } catch (e) { console.warn('QR lan:', e); }
+        }
       } else {
         el.innerHTML = '🖥️ Appli ouverte depuis : <code>' + esc(location.origin) + '</code>';
       }
@@ -937,6 +948,30 @@ async function testSyncUrl() {
   }
 }
 
+/* Push automatique en arrière-plan : chaque enregistrement/suppression est
+   envoyé au serveur de synchro (si une URL est configurée), comme ça les données
+   partent du téléphone même si l'appli est fermée juste après. */
+let pushing = false;
+function schedulePush() {
+  if (pushing) return;
+  const url = localStorage.getItem('cu_sync_url');
+  if (!url) return;
+  clearTimeout(schedulePush._t);
+  schedulePush._t = setTimeout(async () => {
+    pushing = true;
+    try {
+      const base = normalizeSyncUrl(url);
+      const payload = await collectAll();
+      const res = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (res.ok) {
+        const merged = await res.json();
+        await applyPayload(merged);   // récupère aussi ce que les autres ont déposé entre-temps
+      }
+    } catch (e) { /* hors-ligne ou serveur éteint : la synchro manuelle rattrapera */ }
+    pushing = false;
+  }, 1200);
+}
+
 async function syncNow() {
   // URL de synchro personnalisable (PC en Wi-Fi), sinon origine actuelle ; /api/sync ajouté si besoin
   const base = normalizeSyncUrl(localStorage.getItem('cu_sync_url'));
@@ -958,7 +993,8 @@ async function syncNow() {
   if (!res.ok) { toast('❌ Synchro refusée (HTTP ' + res.status + ') depuis ' + base + ' — l\'URL doit finir par /api/sync'); return; }
   const merged = await res.json();
   const r = await applyPayload(merged);
-  toast(`🔄 Synchro OK : ${r.upsert} enregistrement(s) reçus/mis à jour, ${r.suppr} suppression(s)`);
+  const sent = ['inspections', 'projets', 'avancements', 'marquages'].reduce((n, s) => n + ((payload[s] || []).length), 0);
+  toast(`🔄 Synchro OK : ${sent} envoyé(s) depuis cet appareil, ${r.upsert} reçu(s)/mis à jour, ${r.suppr} suppression(s)`);
   router();
 }
 
