@@ -82,7 +82,8 @@
         { "id": "entreprise", "label": "Entreprise", "type": "text" },
         { "id": "qualite", "label": "Qualité", "type": "text", "placeholder": "Ex. MOA, exploitant, génie civil…" },
         { "id": "tel", "label": "Téléphone", "type": "tel", "placeholder": "06 …" },
-        { "id": "mail", "label": "E-mail", "type": "email", "placeholder": "prenom.nom@…" }
+        { "id": "mail", "label": "E-mail", "type": "email", "placeholder": "prenom.nom@…" },
+        { "id": "signature", "label": "Signature (au doigt)", "type": "signature" }
       ] },
       { "id": "sec2", "type": "heading", "label": "2 – Contexte chantier" },
       { "id": "projet", "label": "Projet concerné", "type": "select-projets", "placeholder": "Choisir un projet enregistré…" },
@@ -108,7 +109,7 @@
       { "id": "visas", "label": "Visas", "type": "contacts", "addLabel": "➕ Ajouter un visa", "delLabel": "✕ Retirer ce visa", "subfields": [
         { "id": "nom", "label": "Nom", "type": "text" },
         { "id": "date", "label": "Date", "type": "date" },
-        { "id": "signature", "label": "Signature (nom saisi)", "type": "text" },
+        { "id": "signature", "label": "Signature (au doigt)", "type": "signature" },
         { "id": "observations", "label": "Observations éventuelles", "type": "text" }
       ] }
     ]

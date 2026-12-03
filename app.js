@@ -632,6 +632,54 @@ Routes['inspection/remplir'] = async function () {
    FORMULAIRES GÉNÉRIQUES — Fiches projet & Points d'avancement
    ============================================================ */
 
+/* rendu d'un sous-champ de bloc "contacts" (input simple ou pad de signature) */
+function subfieldHtml(sf, c) {
+  if (sf.type === 'signature') {
+    return `<div class="field" style="grid-column:1/-1"><label>${esc(sf.label)}</label>` +
+      `<canvas class="sig-pad" data-k="${esc(sf.id)}" style="width:100%;max-width:340px;height:110px;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;cursor:crosshair"></canvas>` +
+      `<input type="hidden" class="c-in" data-k="${esc(sf.id)}" value="${esc(c?.[sf.id] ?? '')}">` +
+      `<button type="button" class="btn ghost sig-clear" style="padding:4px 10px;margin-top:4px">✕ Effacer la signature</button></div>`;
+  }
+  return `<div class="field"><label>${esc(sf.label)}</label><input type="${esc(sf.type || 'text')}" class="c-in" data-k="${esc(sf.id)}" value="${esc(c?.[sf.id] ?? '')}" placeholder="${esc(sf.placeholder || sf.label)}"></div>`;
+}
+
+/* pad de signature tactile (souris + doigt), stocké en dataURL dans l'input caché */
+function initSigPad(canvas) {
+  const hidden = canvas.parentElement.querySelector('input.c-in[data-k="' + canvas.dataset.k + '"]');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10) return;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  ctx.scale(dpr, dpr);
+  ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.strokeStyle = '#1c1917';
+  if (hidden && hidden.value) {
+    const img = new Image();
+    img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height);
+    img.src = hidden.value;
+  }
+  let drawing = false;
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  canvas.addEventListener('pointerdown', (e) => {
+    drawing = true;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault();
+  });
+  const stop = () => { if (drawing && hidden) hidden.value = canvas.toDataURL('image/png'); drawing = false; };
+  canvas.addEventListener('pointerup', stop);
+  canvas.addEventListener('pointercancel', stop);
+  const clearBtn = canvas.parentElement.querySelector('.sig-clear');
+  if (clearBtn) clearBtn.onclick = () => {
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    if (hidden) hidden.value = '';
+  };
+}
+
 function fieldHtml(f, val, projets) {
   const v = val ?? '';
   const req = f.required ? 'required' : '';
@@ -654,7 +702,7 @@ function fieldHtml(f, val, projets) {
       const blocHtml = (c) => `
         <div class="c-bloc" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff">
           <div class="grid2">
-            ${(f.subfields || []).map(sf => `<div class="field"><label>${esc(sf.label)}</label><input type="${esc(sf.type || 'text')}" class="c-in" data-k="${esc(sf.id)}" value="${esc(c?.[sf.id] ?? '')}" placeholder="${esc(sf.placeholder || sf.label)}"></div>`).join('')}
+            ${(f.subfields || []).map(sf => subfieldHtml(sf, c)).join('')}
           </div>
           <button type="button" class="btn ghost c-del" style="padding:6px 12px">${esc(f.delLabel || '✕ Retirer')}</button>
         </div>`;
@@ -920,9 +968,14 @@ function formReadView(defId, id) {
         const cs = Array.isArray(v) ? v : [];
         const inner = cs.length
           ? '<ul style="margin:0;padding-left:16px">' + cs.map(c =>
-              '<li>' + (f.subfields || []).map(sf =>
-                c[sf.id] ? '<strong>' + esc(sf.label) + ' :</strong> ' + esc(c[sf.id]) : ''
-              ).filter(Boolean).join(' · ') + '</li>').join('') + '</ul>'
+              '<li>' + (f.subfields || []).map(sf => {
+                const val = c[sf.id];
+                if (!val) return '';
+                if (sf.type === 'signature' && String(val).startsWith('data:image')) {
+                  return '<strong>' + esc(sf.label) + ' :</strong> <img src="' + val + '" alt="signature" style="max-height:70px;max-width:230px;border:1px solid var(--line);border-radius:6px;vertical-align:middle">';
+                }
+                return '<strong>' + esc(sf.label) + ' :</strong> ' + esc(val);
+              }).filter(Boolean).join(' · ') + '</li>').join('') + '</ul>'
           : '<span class="muted">—</span>';
         return '<tr><th style="width:40%">' + esc(f.label) + '</th><td>' + inner + '</td></tr>';
       }
@@ -1019,15 +1072,18 @@ function formEditView(defId, existingId) {
         const div = document.createElement('div');
         div.className = 'c-bloc';
         div.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:#fff';
-        const fields = contactsDef.subfields.map(sf =>
-          `<div class="field"><label>${esc(sf.label)}</label><input type="${esc(sf.type || 'text')}" class="c-in" data-k="${esc(sf.id)}" placeholder="${esc(sf.placeholder || sf.label)}"></div>`).join('');
+        const fields = contactsDef.subfields.map(sf => subfieldHtml(sf, null)).join('');
         div.innerHTML = `<div class="grid2">${fields}</div><button type="button" class="btn ghost c-del" style="padding:6px 12px">${esc(contactsDef.delLabel || '✕ Retirer')}</button>`;
         box.appendChild(div);
         bindDel($('.c-del', div));
+        $$('.sig-pad', div).forEach(initSigPad);
         const first = $('.c-in', div);
         if (first) first.focus();
       };
     }
+
+    // pads de signature existants
+    $$('.sig-pad', view).forEach(initSigPad);
 
     // champ "photos" : galerie + ajout redimensionné (hidden #fld-<id> = JSON du tableau)
     const photosDef = def.fields.find(f => f.type === 'photos');
