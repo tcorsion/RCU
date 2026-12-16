@@ -510,7 +510,7 @@ Routes['inspection/remplir'] = async function () {
             <input type="text" id="f-sst" value="${esc(d.header.sst)}" placeholder="Ex. SST Bat B — local chaufferie RDC"></div>
           <div class="field"><label>Date</label>
             <input type="datetime-local" id="f-date" value="${esc(d.header.date)}"></div>
-          <div class="field"><label>Technicien</label>
+          <div class="field"><label>Vérificateur</label>
             <input type="text" id="f-tech" value="${esc(d.header.technicien)}" placeholder="Nom et prénom"></div>
           <div class="field"><label>Type de sous-station</label>
             <select id="f-type">${opts.join('')}</select></div>

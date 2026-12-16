@@ -27,10 +27,10 @@ const DB = {
   open() {
     return new Promise((res, rej) => {
       if (DB.db) return res(DB.db);
-      const rq = indexedDB.open('chauffage-urbain', 2);
+      const rq = indexedDB.open('chauffage-urbain', 3);
       rq.onupgradeneeded = () => {
         const db = rq.result;
-        for (const s of ['inspections', 'projets', 'avancements']) {
+        for (const s of ['inspections', 'projets', 'avancements', 'marquages']) {
           if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
         }
       };
@@ -101,43 +101,37 @@ async function main() {
     </div>
 
     <div class="card pv-head">
-      <div>
-        <h2>PV d'inspection — Sous-station ${esc(h.type === 'HT' ? 'HT (≥ 110 °C)' : h.type === 'FROID' ? 'FROID (réseau de froid urbain)' : 'BT (< 110 °C)')}</h2>
-        <p class="muted small">${esc(r.checklistTitle || '')}</p>
+      <div class="pv-head-top">
+        <div>
+          <h2>PV d'inspection — Sous-station ${esc(h.type === 'HT' ? 'HT (≥ 110 °C)' : h.type === 'FROID' ? 'FROID (réseau de froid urbain)' : 'BT (< 110 °C)')}</h2>
+          <p class="muted small">${esc(r.checklistTitle || '')}</p>
+        </div>
+        <div style="text-align:right">
+          <div>${verdict}</div>
+          <p class="small muted">Généré le ${fmtDate(r.updatedAt || r.createdAt)}</p>
+        </div>
       </div>
-      <div style="text-align:right">
-        <div>${verdict}</div>
-        <p class="small muted">Généré le ${fmtDate(r.updatedAt || r.createdAt)}</p>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3>Informations</h3>
       <table class="pv">
         <tr><th>Site / Installation</th><td>${esc(h.site || '—')}</td>
             <th>Repère SST</th><td>${esc(h.sst || '—')}</td></tr>
         <tr><th>Date de l'inspection</th><td>${fmtDate(h.date)}</td>
-            <th>Technicien</th><td>${esc(h.technicien || '—')}</td></tr>
-        <tr><th>Type</th><td>${h.type === 'HT' ? 'HT — température ≥ 110 °C' : h.type === 'FROID' ? 'FROID — réseau de froid urbain' : 'BT — température < 110 °C'}</td>
-            <th>Référence</th><td>${esc(r.id)}</td></tr>
+            <th>Vérificateur</th><td>${esc(h.technicien || '—')}</td></tr>
+        <tr><th>Type</th><td colspan="3">${h.type === 'HT' ? 'HT — température ≥ 110 °C' : h.type === 'FROID' ? 'FROID — réseau de froid urbain' : 'BT — température < 110 °C'}</td></tr>
+        <tr><th>Bilan</th><td colspan="3">
+          <span class="badge ok">${st.c} conforme(s)</span>
+          <span class="badge ko">${st.nc} non conforme(s)</span>
+          <span class="badge na">${st.na} N/A</span>
+          ${st.todo ? `<span class="badge warn">${st.todo} non renseigné(s)</span>` : ''}
+        </td></tr>
       </table>
     </div>
 
     <div class="card">
-      <h3>Bilan</h3>
-      <p>
-        <span class="badge ok">${st.c} conforme(s)</span>
-        <span class="badge ko">${st.nc} non conforme(s)</span>
-        <span class="badge na">${st.na} N/A</span>
-        ${st.todo ? `<span class="badge warn">${st.todo} non renseigné(s)</span>` : ''}
-      </p>
-    </div>
-
-    ${r.checklist.categories.map(cat => `
-      <div class="card">
-        <h3>${esc(cat.name)}</h3>
-        <table class="pv">
-          <tr><th style="width:44%">Point de contrôle</th><th style="width:14%">Résultat</th><th>Observations / photos</th></tr>
+      <h3>Check-list de contrôle</h3>
+      <table class="pv">
+        <tr><th style="width:44%">Point de contrôle</th><th style="width:14%">Résultat</th><th>Observations / photos</th></tr>
+        ${r.checklist.categories.map(cat => `
+          <tr><th colspan="3" style="background:var(--orange-light)">${esc(cat.name)}</th></tr>
           ${cat.points.map(p => {
             const a = r.answers?.[p.id] || {};
             const applies = !p.types || p.types.includes(h.type) || p.types.includes('ALL');
@@ -150,9 +144,9 @@ async function main() {
               </td>
             </tr>`;
           }).join('')}
-        </table>
-      </div>
-    `).join('')}
+        `).join('')}
+      </table>
+    </div>
 
     <div class="card">
       <h3>Signature</h3>
