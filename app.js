@@ -145,10 +145,10 @@ const DB = {
   open() {
     return new Promise((res, rej) => {
       if (DB.db) return res(DB.db);
-      const rq = indexedDB.open('chauffage-urbain', 3);
+      const rq = indexedDB.open('chauffage-urbain', 4);
       rq.onupgradeneeded = () => {
         const db = rq.result;
-        for (const s of ['inspections', 'projets', 'avancements', 'marquages']) {
+        for (const s of ['inspections', 'projets', 'avancements', 'marquages', 'calculs-eau']) {
           if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
         }
       };
@@ -254,6 +254,7 @@ Routes.accueil = async function () {
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
     inspection: 'Check-list de sous-station (mars 2023) à remplir sur le terrain',
     rapports: `${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV`,
+    eau: `${(await DB.all('calculs-eau')).length} calcul(s) de volume d'eau enregistré(s)`,
   };
 
   view.innerHTML = `
@@ -1175,6 +1176,189 @@ Routes.rapports = async function () {
 };
 
 /* ============================================================
+   Module calcul de volume d'eau (m³) d'un réseau
+   ============================================================ */
+/* Diamètre intérieur (mm) des tuyaux acier soudés usuels en chauffage urbain */
+const DN_TABLE = [
+  { dn: 'DN15',  di: 16.1 },
+  { dn: 'DN20',  di: 21.7 },
+  { dn: 'DN25',  di: 27.3 },
+  { dn: 'DN32',  di: 36.0 },
+  { dn: 'DN40',  di: 42.1 },
+  { dn: 'DN50',  di: 53.1 },
+  { dn: 'DN65',  di: 68.9 },
+  { dn: 'DN80',  di: 80.9 },
+  { dn: 'DN100', di: 105.3 },
+  { dn: 'DN125', di: 130.7 },
+  { dn: 'DN150', di: 158.3 },
+  { dn: 'DN200', di: 206.5 },
+  { dn: 'DN250', di: 260.4 },
+  { dn: 'DN300', di: 309.7 },
+  { dn: 'DN350', di: 339.6 },
+  { dn: 'DN400', di: 390.4 },
+];
+
+function volumeTroncon(diMm, longueurM) {
+  const r = diMm / 2000;
+  return Math.PI * r * r * Number(longueurM || 0);
+}
+
+function fmtM3(v) {
+  return Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' m³';
+}
+
+function tronconRow(t, idx) {
+  const opts = DN_TABLE.map(d =>
+    `<option value="${d.di}"${t && t.di === d.di ? ' selected' : ''}>${d.dn} — Ø int. ${d.di} mm</option>`).join('');
+  return `
+  <div class="troncon" data-idx="${idx}" style="display:flex; gap:8px; align-items:flex-end; margin-bottom:8px">
+    <div class="field" style="flex:1; margin-bottom:0">
+      <label>Diamètre</label>
+      <select class="t-dn">${opts}</select>
+    </div>
+    <div class="field" style="flex:1; margin-bottom:0">
+      <label>Longueur (m)</label>
+      <input class="t-len" type="number" min="0" step="0.01" inputmode="decimal" placeholder="ex. 120" value="${t && t.longueur != null ? t.longueur : ''}">
+    </div>
+    <button class="btn secondary t-del" type="button" title="Supprimer ce tronçon" style="padding:8px 10px">✕</button>
+  </div>`;
+}
+
+function readTroncons(container) {
+  return $$('.troncon', container).map(row => {
+    const di = Number($('.t-dn', row).value);
+    const dn = $('.t-dn', row).selectedOptions[0]?.textContent.split(' ')[0] || '';
+    const longueur = Number($('.t-len', row).value);
+    return { dn, di, longueur, volume: volumeTroncon(di, longueur) };
+  }).filter(t => t.longueur > 0);
+}
+
+function renderVolumeTotal(container) {
+  const troncons = readTroncons(container);
+  const total = troncons.reduce((s, t) => s + t.volume, 0);
+  const el = $('#eau-total', container);
+  if (el) el.innerHTML = troncons.length
+    ? `Volume total : <strong>${fmtM3(total)}</strong> <span class="muted small">(${troncons.length} tronçon${troncons.length > 1 ? 's' : ''})</span>`
+    : `<span class="muted">Ajoute au moins un tronçon avec une longueur &gt; 0.</span>`;
+  return total;
+}
+
+Routes.eau = async function () {
+  const calculs = await DB.all('calculs-eau');
+  view.innerHTML = `
+    <h2 class="page-title">💧 Volume d'eau du réseau</h2>
+    <p class="page-sub">Calcule le volume d'eau (m³) contenu dans les tuyaux d'un réseau, tronçon par tronçon.</p>
+    <div class="btn-row" style="margin-bottom:14px">
+      <a class="btn" href="#/eau/nouveau">➕ Nouveau calcul</a>
+    </div>
+    ${calculs.length ? `<div class="list">${calculs.map(c => `
+      <a class="list-item" href="#/eau/voir/${encodeURIComponent(c.id)}">
+        <span class="doc-ico">💧</span>
+        <span class="grow">
+          <span class="title">${esc(c.nom || 'Réseau sans nom')}</span>
+          <span class="meta">${fmtDate(c.createdAt)} · ${c.troncons.length} tronçon(s) · <strong>${fmtM3(c.volumeTotal)}</strong></span>
+        </span>
+      </a>`).join('')}</div>`
+    : `<div class="empty"><span class="ico">💧</span>Aucun calcul enregistré.<br><br><a class="btn" href="#/eau/nouveau">Faire un premier calcul</a></div>`}
+  `;
+};
+
+Routes['eau/nouveau'] = async function () {
+  view.innerHTML = `
+    <h2 class="page-title">💧 Nouveau calcul de volume</h2>
+    <p class="page-sub">Saisis les tronçons du réseau (diamètre nominal + longueur). Le volume total se calcule automatiquement : V = π × (D/2)² × L.</p>
+    <div class="card">
+      <div class="field">
+        <label>Nom du réseau / chantier</label>
+        <input id="eau-nom" type="text" placeholder="ex. Réseau primaire — antenne rue des Lilas" autocomplete="off">
+      </div>
+      <h3 style="margin:14px 0 8px">Tronçons</h3>
+      <div id="eau-troncons">${tronconRow(null, 0)}</div>
+      <div class="btn-row">
+        <button class="btn secondary" id="eau-add" type="button">➕ Ajouter un tronçon</button>
+      </div>
+      <p id="eau-total" class="small" style="margin:12px 0"></p>
+      <div class="btn-row">
+        <button class="btn" id="eau-save" type="button">💾 Enregistrer le calcul</button>
+        <a class="btn secondary" href="#/eau">Annuler</a>
+      </div>
+    </div>
+  `;
+
+  const box = $('#eau-troncons', view);
+  const refresh = () => renderVolumeTotal(view);
+
+  $('#eau-add', view).onclick = () => {
+    box.insertAdjacentHTML('beforeend', tronconRow(null, box.children.length));
+    refresh();
+  };
+  box.addEventListener('input', refresh);
+  box.addEventListener('click', (e) => {
+    if (e.target.closest('.t-del')) { e.target.closest('.troncon').remove(); refresh(); }
+  });
+
+  $('#eau-save', view).onclick = async () => {
+    const troncons = readTroncons(view);
+    if (!troncons.length) { toast('Ajoute au moins un tronçon avec une longueur > 0.'); return; }
+    const total = troncons.reduce((s, t) => s + t.volume, 0);
+    await DB.put('calculs-eau', {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      nom: $('#eau-nom', view).value.trim(),
+      troncons,
+      volumeTotal: total,
+    });
+    toast('Calcul enregistré ✅');
+    location.hash = '#/eau';
+  };
+
+  refresh();
+};
+
+Routes['eau/voir'] = async function (id) {
+  const c = await DB.get('calculs-eau', id);
+  if (!c) { view.innerHTML = `<div class="empty">Calcul introuvable. <a href="#/eau">Retour</a></div>`; return; }
+  view.innerHTML = `
+    <h2 class="page-title">💧 ${esc(c.nom || 'Réseau sans nom')}</h2>
+    <p class="page-sub">Calcul enregistré le ${fmtDate(c.createdAt)}</p>
+    <div class="card">
+      <div class="dash-grid" style="margin-bottom:10px">
+        <div class="stat"><span class="n">${c.troncons.length}</span><span class="l">tronçon(s)</span></div>
+        <div class="stat"><span class="n" style="color:var(--orange)">${fmtM3(c.volumeTotal)}</span><span class="l">volume total</span></div>
+      </div>
+      <table style="width:100%; border-collapse:collapse; font-size:.9rem">
+        <thead><tr style="text-align:left; color:var(--muted); font-size:.78rem">
+          <th style="padding:6px 4px">Tronçon</th><th style="padding:6px 4px">Ø int.</th><th style="padding:6px 4px">Longueur</th><th style="padding:6px 4px; text-align:right">Volume</th>
+        </tr></thead>
+        <tbody>
+          ${c.troncons.map((t, i) => `<tr style="border-top:1px solid var(--line)">
+            <td style="padding:6px 4px">${esc(t.dn) || '—'}</td>
+            <td style="padding:6px 4px">${t.di} mm</td>
+            <td style="padding:6px 4px">${t.longueur} m</td>
+            <td style="padding:6px 4px; text-align:right">${fmtM3(t.volume)}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot><tr style="border-top:2px solid var(--orange); font-weight:700">
+          <td colspan="3" style="padding:8px 4px">Total</td>
+          <td style="padding:8px 4px; text-align:right">${fmtM3(c.volumeTotal)}</td>
+        </tr></tfoot>
+      </table>
+    </div>
+    <div class="btn-row" style="margin-top:14px">
+      <a class="btn" href="#/eau/nouveau">➕ Nouveau calcul</a>
+      <button class="btn secondary" id="eau-del" type="button">🗑 Supprimer</button>
+      <a class="btn secondary" href="#/eau">← Retour</a>
+    </div>
+  `;
+  $('#eau-del', view).onclick = async () => {
+    if (!confirm('Supprimer ce calcul ?')) return;
+    await DB.del('calculs-eau', id);
+    toast('Calcul supprimé');
+    location.hash = '#/eau';
+  };
+};
+
+/* ============================================================
    Routeur + ruban + initialisation
    ============================================================ */
 const TABS = [
@@ -1185,6 +1369,7 @@ const TABS = [
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
   { route: 'rapports', ico: '📋', label: 'Rapports' },
+  { route: 'eau', ico: '💧', label: 'Eau m³' },
 ];
 
 function renderTabbar(route) {
@@ -1223,6 +1408,9 @@ async function router() {
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();
     else if (route === 'rapports') await Routes.rapports();
+    else if (route === 'eau' && !params[0]) await Routes.eau();
+    else if (route === 'eau' && params[0] === 'nouveau') await Routes['eau/nouveau']();
+    else if (route === 'eau' && params[0] === 'voir') await Routes['eau/voir'](decodeURIComponent(params[1] || ''));
     else view.innerHTML = `<div class="empty">Page introuvable. <a href="#/accueil">Accueil</a></div>`;
   } catch (e) {
     console.error(e);
