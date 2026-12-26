@@ -252,8 +252,7 @@ Routes.accueil = async function () {
     avancement: `${avancements.length} point(s) d'avancement des travaux`,
     marquages: `${marquages.length} CR de marquage-piquetage enregistré(s)`,
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
-    inspection: 'Check-list de sous-station (mars 2023) à remplir sur le terrain',
-    rapports: `${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV`,
+    inspection: `Check-list de sous-station à remplir sur le terrain + ${insp.length} rapport(s) d'inspection enregistré(s)`,
     eau: `${(await DB.all('calculs-eau')).length} calcul(s) de volume d'eau enregistré(s)`,
   };
 
@@ -440,10 +439,11 @@ Routes.fiche = async function (id) {
 /* ---------- Inspection : liste des formulaires ---------- */
 Routes.inspection = async function () {
   const data = await loadData();
-  if (data.checklists.length === 1) { location.hash = '#/inspection/nouveau/' + data.checklists[0].id; return; }
+  const insp = await DB.all('inspections');
   view.innerHTML = `
-    <h2 class="page-title">Inspection SST</h2>
-    <p class="page-sub">Choisis le formulaire à remplir sur le terrain. La saisie est enregistrée localement, même hors-ligne.</p>
+    <h2 class="page-title">🦺 Inspection SST</h2>
+    <p class="page-sub">Remplis le formulaire sur le terrain (saisie enregistrée localement, même hors-ligne), puis retrouve ici tes rapports d'inspection.</p>
+    <h3 style="margin:14px 0 8px">Nouveau contrôle</h3>
     <div class="list">
       ${data.checklists.map(cl => `
         <a class="list-item" href="#/inspection/nouveau/${cl.id}">
@@ -455,6 +455,9 @@ Routes.inspection = async function () {
           <span class="badge warn">Nouveau</span>
         </a>`).join('')}
     </div>
+    <h3 style="margin:18px 0 8px">📋 Rapports d'inspection enregistrés (${insp.length})</h3>
+    ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
+      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée pour l'instant.</div>`}
   `;
 };
 
@@ -596,7 +599,7 @@ Routes['inspection/remplir'] = async function () {
       await DB.put('inspections', d);
       App.draft = null;
       toast('✅ Inspection enregistrée');
-      location.hash = '#/rapports';
+      location.hash = '#/inspection';
     };
     $('#btn-pv').onclick = async () => {
       d.updatedAt = new Date().toISOString();
@@ -1165,17 +1168,6 @@ Routes.marquages = listView('marquage');
 Routes['marquages/nouveau'] = function (id) { return formEditView('marquage', id || null)(); };
 Routes['marquages/voir'] = function (id) { return formReadView('marquage', id)(); };
 
-/* ---------- Rapports ---------- */
-Routes.rapports = async function () {
-  const insp = await DB.all('inspections');
-  view.innerHTML = `
-    <h2 class="page-title">Rapports d'inspection</h2>
-    <p class="page-sub">Historique enregistré sur cet appareil.</p>
-    ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
-      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée.<br><br><a class="btn" href="#/inspection">Faire une inspection SST</a></div>`}
-  `;
-};
-
 /* ============================================================
    Module calcul de volume d'eau (m³) d'un réseau
    ============================================================ */
@@ -1506,7 +1498,6 @@ const TABS = [
   { route: 'marquages', ico: '📍', label: 'Marquage' },
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
-  { route: 'rapports', ico: '📋', label: 'Rapports' },
   { route: 'eau', ico: '💧', label: 'Eau m³' },
 ];
 
@@ -1546,7 +1537,7 @@ async function router() {
     else if (route === 'inspection' && !params[0]) await Routes.inspection();
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();
-    else if (route === 'rapports') await Routes.rapports();
+    else if (route === 'rapports') { location.hash = '#/inspection'; return; }
     else if (route === 'eau' && !params[0]) await Routes.eau();
     else if (route === 'eau' && params[0] === 'nouveau') await Routes['eau/nouveau']();
     else if (route === 'eau' && params[0] === 'voir') await Routes['eau/voir'](decodeURIComponent(params[1] || ''));
