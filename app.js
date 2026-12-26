@@ -1539,24 +1539,25 @@ Routes.utilitaires = async function () {
   `;
 };
 
-/* Dimensions indicatives des tubes pré-isolés EN 253 (série standard) :
+/* Dimensions des tubes pré-isolés en ISOLATION RENFORCÉE (série 2 NF EN 253,
+   dite « isolation + » / isolation 2 chez Renalia RENAPIPE) :
    da = Ø ext. tube acier, epAcier = ép. paroi acier, di = Ø int., gaine = Ø ext. gaine PE */
 const PREISO_TABLE = [
-  { dn: 'DN20',  da: 26.9,  epAcier: 2.6, di: 21.7,  gaine: 90  },
-  { dn: 'DN25',  da: 33.7,  epAcier: 3.2, di: 27.3,  gaine: 90  },
-  { dn: 'DN32',  da: 42.4,  epAcier: 3.2, di: 36.0,  gaine: 110 },
+  { dn: 'DN20',  da: 26.9,  epAcier: 2.6, di: 21.7,  gaine: 110 },
+  { dn: 'DN25',  da: 33.7,  epAcier: 3.2, di: 27.3,  gaine: 110 },
+  { dn: 'DN32',  da: 42.4,  epAcier: 3.2, di: 36.0,  gaine: 125 },
   { dn: 'DN40',  da: 48.3,  epAcier: 3.2, di: 41.9,  gaine: 125 },
-  { dn: 'DN50',  da: 60.3,  epAcier: 3.2, di: 53.9,  gaine: 125 },
-  { dn: 'DN65',  da: 76.1,  epAcier: 3.2, di: 69.7,  gaine: 140 },
-  { dn: 'DN80',  da: 88.9,  epAcier: 3.6, di: 81.7,  gaine: 160 },
-  { dn: 'DN100', da: 114.3, epAcier: 4.0, di: 106.3, gaine: 200 },
-  { dn: 'DN125', da: 139.7, epAcier: 4.0, di: 131.7, gaine: 225 },
-  { dn: 'DN150', da: 168.3, epAcier: 4.5, di: 159.3, gaine: 250 },
-  { dn: 'DN200', da: 219.1, epAcier: 6.3, di: 206.5, gaine: 315 },
-  { dn: 'DN250', da: 273.0, epAcier: 6.3, di: 260.4, gaine: 400 },
-  { dn: 'DN300', da: 323.9, epAcier: 7.1, di: 309.7, gaine: 450 },
-  { dn: 'DN350', da: 355.6, epAcier: 8.0, di: 339.6, gaine: 500 },
-  { dn: 'DN400', da: 406.4, epAcier: 8.0, di: 390.4, gaine: 560 },
+  { dn: 'DN50',  da: 60.3,  epAcier: 3.2, di: 53.9,  gaine: 140 },
+  { dn: 'DN65',  da: 76.1,  epAcier: 3.2, di: 69.7,  gaine: 160 },
+  { dn: 'DN80',  da: 88.9,  epAcier: 3.6, di: 81.7,  gaine: 180 },
+  { dn: 'DN100', da: 114.3, epAcier: 4.0, di: 106.3, gaine: 225 },
+  { dn: 'DN125', da: 139.7, epAcier: 4.0, di: 131.7, gaine: 250 },
+  { dn: 'DN150', da: 168.3, epAcier: 4.5, di: 159.3, gaine: 280 },
+  { dn: 'DN200', da: 219.1, epAcier: 6.3, di: 206.5, gaine: 355 },
+  { dn: 'DN250', da: 273.0, epAcier: 6.3, di: 260.4, gaine: 450 },
+  { dn: 'DN300', da: 323.9, epAcier: 7.1, di: 309.7, gaine: 500 },
+  { dn: 'DN350', da: 355.6, epAcier: 8.0, di: 339.6, gaine: 560 },
+  { dn: 'DN400', da: 406.4, epAcier: 8.0, di: 390.4, gaine: 630 },
 ];
 
 function preisoSvg(t) {
@@ -1594,7 +1595,7 @@ Routes['tube-preisole'] = async function () {
   const opts = PREISO_TABLE.map(t => `<option value="${t.dn}">${t.dn}</option>`).join('');
   view.innerHTML = `
     <h2 class="page-title">🛢️ Tube pré-isolé</h2>
-    <p class="page-sub">Caractéristiques d'un tube pré-isolé (tube acier + isolant PUR + gaine PE), valeurs indicatives EN 253 série standard.</p>
+    <p class="page-sub">Caractéristiques d'un tube pré-isolé en <strong>isolation renforcée</strong> (série 2 NF EN 253 — gamme « isolation + » Renalia RENAPIPE) : tube acier + isolant PUR + gaine PE.</p>
     <div class="card">
       <div class="field" style="max-width:280px">
         <label>Diamètre nominal</label>
@@ -1602,7 +1603,7 @@ Routes['tube-preisole'] = async function () {
       </div>
       <div id="tp-coupe"></div>
       <table class="cr-tab" id="tp-tab" style="margin-top:12px"></table>
-      <p class="small muted" style="margin-top:8px">Coupe à l'échelle : gaine PE (gris foncé) → isolant PUR (orange) → tube acier (bord gris) → alésage (blanc). Les épaisseurs d'isolant renforcées (séries 2/3) augmentent le Ø de gaine.</p>
+      <p class="small muted" style="margin-top:8px">Coupe à l'échelle : gaine PE (gris foncé) → isolant PUR (orange) → tube acier (bord gris) → alésage (blanc). Valeurs indicatives série 2 (isolation renforcée) NF EN 253 ; se référer au catalogue Renalia pour les cotes contractuelles.</p>
     </div>
     <div class="btn-row" style="margin-top:14px">
       <a class="btn secondary" href="#/utilitaires">← Retour aux utilitaires</a>
