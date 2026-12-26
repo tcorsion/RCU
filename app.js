@@ -252,8 +252,7 @@ Routes.accueil = async function () {
     avancement: `${avancements.length} point(s) d'avancement des travaux`,
     marquages: `${marquages.length} CR de marquage-piquetage enregistré(s)`,
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
-    inspection: 'Check-list de sous-station (mars 2023) à remplir sur le terrain',
-    rapports: `${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV`,
+    inspection: `Check-list de sous-station à remplir sur le terrain + ${insp.length} rapport(s) d'inspection enregistré(s)`,
     eau: `${(await DB.all('calculs-eau')).length} calcul(s) de volume d'eau enregistré(s)`,
   };
 
@@ -440,10 +439,11 @@ Routes.fiche = async function (id) {
 /* ---------- Inspection : liste des formulaires ---------- */
 Routes.inspection = async function () {
   const data = await loadData();
-  if (data.checklists.length === 1) { location.hash = '#/inspection/nouveau/' + data.checklists[0].id; return; }
+  const insp = await DB.all('inspections');
   view.innerHTML = `
-    <h2 class="page-title">Inspection SST</h2>
-    <p class="page-sub">Choisis le formulaire à remplir sur le terrain. La saisie est enregistrée localement, même hors-ligne.</p>
+    <h2 class="page-title">🦺 Inspection SST</h2>
+    <p class="page-sub">Remplis le formulaire sur le terrain (saisie enregistrée localement, même hors-ligne), puis retrouve ici tes rapports d'inspection.</p>
+    <h3 style="margin:14px 0 8px">Nouveau contrôle</h3>
     <div class="list">
       ${data.checklists.map(cl => `
         <a class="list-item" href="#/inspection/nouveau/${cl.id}">
@@ -455,6 +455,9 @@ Routes.inspection = async function () {
           <span class="badge warn">Nouveau</span>
         </a>`).join('')}
     </div>
+    <h3 style="margin:18px 0 8px">📋 Rapports d'inspection enregistrés (${insp.length})</h3>
+    ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
+      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée pour l'instant.</div>`}
   `;
 };
 
@@ -596,7 +599,7 @@ Routes['inspection/remplir'] = async function () {
       await DB.put('inspections', d);
       App.draft = null;
       toast('✅ Inspection enregistrée');
-      location.hash = '#/rapports';
+      location.hash = '#/inspection';
     };
     $('#btn-pv').onclick = async () => {
       d.updatedAt = new Date().toISOString();
@@ -1008,6 +1011,7 @@ function formReadView(defId, id) {
       ${linkedHtml}
       <div class="btn-row no-print">
         <a class="btn" href="#/${listRoute}/nouveau/${encodeURIComponent(rec.id)}">✏️ Modifier</a>
+        ${def.id === 'marquage' ? `<a class="btn secondary" href="#/marquages/pdf/${encodeURIComponent(rec.id)}">📄 CR en PDF</a>` : ''}
         <button class="btn secondary" id="btn-print">🖨 Imprimer / PDF</button>
         <button class="btn secondary" id="btn-export">⬇ Exporter (JSON)</button>
         <button class="btn danger" id="btn-del">🗑 Supprimer</button>
@@ -1163,17 +1167,6 @@ Routes['avancement/voir'] = function (id) { return formReadView('avancement', id
 Routes.marquages = listView('marquage');
 Routes['marquages/nouveau'] = function (id) { return formEditView('marquage', id || null)(); };
 Routes['marquages/voir'] = function (id) { return formReadView('marquage', id)(); };
-
-/* ---------- Rapports ---------- */
-Routes.rapports = async function () {
-  const insp = await DB.all('inspections');
-  view.innerHTML = `
-    <h2 class="page-title">Rapports d'inspection</h2>
-    <p class="page-sub">Historique enregistré sur cet appareil.</p>
-    ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
-      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée.<br><br><a class="btn" href="#/inspection">Faire une inspection SST</a></div>`}
-  `;
-};
 
 /* ============================================================
    Module calcul de volume d'eau (m³) d'un réseau
@@ -1359,6 +1352,143 @@ Routes['eau/voir'] = async function (id) {
 };
 
 /* ============================================================
+   Export PDF du CR de marquage-piquetage (mise en page modèle OFCTP, 3 pages)
+   ============================================================ */
+Routes['marquages/pdf'] = async function (id) {
+  const data = await loadData();
+  const rec = await DB.get('marquages', id);
+  if (!rec) { view.innerHTML = `<div class="empty">Enregistrement introuvable. <a href="#/marquages">Retour</a></div>`; return; }
+  const v = rec.values || {};
+
+  let projetNom = '';
+  if (v.projet) {
+    const ps = await DB.all('projets');
+    projetNom = ps.find(p => p.id === v.projet)?.values?.nom || v.projet;
+  }
+
+  const dtRedaction = v.dateHeure
+    ? new Date(v.dateHeure).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '—';
+  const dtDebut = v.dateDebut ? new Date(v.dateDebut + 'T00:00:00').toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+  const cb = (val) => (val === 'O' || val === 'Oui') ? '☒ Oui&nbsp;&nbsp;☐ Non' : (val === 'N' || val === 'Non') ? '☐ Oui&nbsp;&nbsp;☒ Non' : '☐ Oui&nbsp;&nbsp;☐ Non';
+  const dash = (x) => (x === null || x === undefined || x === '') ? '—' : esc(x);
+
+  const persRows = (Array.isArray(v.personnes) ? v.personnes : []).map(p => `
+    <tr>
+      <td><strong>${esc(p.nom || '—')}</strong></td>
+      <td>${esc(p.entreprise || '—')}</td>
+      <td>${esc(p.qualite || '—')}</td>
+      <td>${esc(p.tel || '—')}</td>
+      <td>${esc(p.mail || '—')}</td>
+    </tr>`).join('');
+
+  const ouvRows = (Array.isArray(v.ouvrages) ? v.ouvrages : []).map(o => `
+    <tr>
+      <td><strong>${esc(o.concessionnaire || '—')}</strong></td>
+      <td>${esc(o.caracteristique || '—')}</td>
+      <td style="text-align:center">${esc((o.classe || '').replace('Classe ', '')) || '—'}</td>
+      <td>${esc(o.materialisation || '—')}</td>
+      <td>${esc(o.profondeur || '—')}</td>
+      <td style="text-align:center">${cb(o.presenceExploit)}</td>
+      <td>${esc(o.recommandations || '—')}</td>
+    </tr>`).join('');
+
+  const visasRows = (Array.isArray(v.visas) ? v.visas : []).map(s => `
+    <tr>
+      <td><strong>${esc(s.nom || '—')}</strong></td>
+      <td>${s.date ? esc(new Date(s.date + 'T00:00:00').toLocaleDateString('fr-FR')) : '—'}</td>
+      <td>${esc(s.observations || '—')}</td>
+      <td>${s.signature && String(s.signature).startsWith('data:image') ? `<img class="cr-sig" src="${s.signature}" alt="signature">` : '—'}</td>
+    </tr>`).join('');
+
+  const photos = (Array.isArray(v.photos) ? v.photos : []).map((ph, i) => `<img src="${ph}" alt="photo ${i + 1}">`).join('');
+
+  view.innerHTML = `
+    <div class="btn-row no-print" style="margin-bottom:12px">
+      <button class="btn" id="cr-print" type="button">🖨 Enregistrer en PDF</button>
+      <a class="btn secondary" href="#/marquages/voir/${encodeURIComponent(rec.id)}">← Retour au CR</a>
+    </div>
+
+    <div class="cr-doc">
+      <!-- ===== PAGE 1 ===== -->
+      <section class="cr-page">
+        <div class="cr-head">
+          <h1>Compte-rendu de<br>marquage-piquetage</h1>
+          <div class="org">Chauffage urbain — appli terrain<br>Généré le ${new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })}</div>
+        </div>
+
+        <h2>1 – Contexte administratif</h2>
+        <table class="cr-tab">
+          <tr><th>Date et heure de la rédaction</th><td>${dtRedaction}</td></tr>
+          <tr><th>Rédacteur du compte-rendu</th><td>${dash(v.redacteur)}</td></tr>
+        </table>
+
+        <h3 style="margin:12px 0 6px">Personnes présentes lors de la rédaction du compte-rendu</h3>
+        ${persRows ? `<table class="cr-tab">
+          <thead><tr><th>Nom</th><th>Entreprise / organisme</th><th>Qualité</th><th>Téléphone</th><th>E-mail</th></tr></thead>
+          <tbody>${persRows}</tbody>
+        </table>` : '<p class="muted">Aucune personne renseignée.</p>'}
+
+        <h2>2 – Contexte du chantier</h2>
+        <table class="cr-tab">
+          <tr><th>Projet concerné</th><td>${dash(projetNom)}</td></tr>
+          <tr><th>Numéro et voie / lieu précis des travaux</th><td style="white-space:pre-line">${dash(v.lieu)}</td></tr>
+          <tr><th>Date de début des travaux</th><td>${dtDebut}</td></tr>
+          <tr><th>Durée prévisionnelle des travaux</th><td>${dash(v.dureePrev)}</td></tr>
+          <tr><th>Nature des travaux</th><td style="white-space:pre-line">${dash(v.nature)}</td></tr>
+          <tr><th>Techniques utilisées</th><td style="white-space:pre-line">${dash(v.techniques)}</td></tr>
+        </table>
+      </section>
+
+      <!-- ===== PAGE 2 ===== -->
+      <section class="cr-page">
+        <div class="cr-head">
+          <h1>Compte-rendu de<br>marquage-piquetage</h1>
+          <div class="org">Localisation des ouvrages</div>
+        </div>
+
+        <h2>3 – Recommandation et localisation des ouvrages</h2>
+        ${ouvRows ? `<table class="cr-tab">
+          <thead><tr>
+            <th>Concessionnaire</th><th>Caractéristiques du réseau</th><th>Classe de précision</th>
+            <th>Matérialisation (trait, couleur, longueur)</th><th>Profondeur estimée</th>
+            <th>Présence de l'exploitant</th><th>Recommandations</th>
+          </tr></thead>
+          <tbody>${ouvRows}</tbody>
+        </table>` : '<p class="muted">Aucun ouvrage localisé.</p>'}
+
+        <table class="cr-tab" style="margin-top:10px">
+          <tr><th>Zone d'emprise multi-réseaux éventuelle</th><td>${cb(v.zoneMulti)} ${v.zoneMultiDetail ? '— ' + esc(v.zoneMultiDetail) : ''}</td></tr>
+        </table>
+
+        <h3 style="margin:12px 0 6px">Photos du marquage</h3>
+        ${photos ? `<div class="cr-photos">${photos}</div>` : '<p class="muted">Aucune photo.</p>'}
+      </section>
+
+      <!-- ===== PAGE 3 ===== -->
+      <section class="cr-page">
+        <div class="cr-head">
+          <h1>Compte-rendu de<br>marquage-piquetage</h1>
+          <div class="org">Responsabilité &amp; visas</div>
+        </div>
+
+        <h2>4 – Responsabilité du marquage-piquetage</h2>
+        <p class="small muted">Le marquage-piquetage doit faire l'objet d'un compte-rendu établi sur site par celui qui l'a réalisé et signé par le responsable de projet. Aucun terrassement ne doit commencer avant la transmission de ce compte-rendu.</p>
+
+        ${visasRows ? `<table class="cr-tab">
+          <thead><tr><th>Nom du signataire</th><th>Date</th><th>Observations éventuelles</th><th>Signature</th></tr></thead>
+          <tbody>${visasRows}</tbody>
+        </table>` : '<p class="muted">Aucun visa renseigné.</p>'}
+
+        <p class="small muted" style="margin-top:14px">Compte-rendu généré depuis l'application « Chauffage Urbain » le ${new Date().toLocaleString('fr-FR')} — enregistré localement le ${fmtDate(rec.createdAt)}.</p>
+      </section>
+    </div>
+  `;
+
+  $('#cr-print', view).onclick = () => window.print();
+};
+
+/* ============================================================
    Routeur + ruban + initialisation
    ============================================================ */
 const TABS = [
@@ -1368,7 +1498,6 @@ const TABS = [
   { route: 'marquages', ico: '📍', label: 'Marquage' },
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
-  { route: 'rapports', ico: '📋', label: 'Rapports' },
   { route: 'eau', ico: '💧', label: 'Eau m³' },
 ];
 
@@ -1404,10 +1533,11 @@ async function router() {
     else if (route === 'marquages' && !params[0]) await Routes.marquages();
     else if (route === 'marquages' && params[0] === 'nouveau') await Routes['marquages/nouveau'](params[1]);
     else if (route === 'marquages' && params[0] === 'voir') await Routes['marquages/voir'](decodeURIComponent(params[1] || ''));
+    else if (route === 'marquages' && params[0] === 'pdf') await Routes['marquages/pdf'](decodeURIComponent(params[1] || ''));
     else if (route === 'inspection' && !params[0]) await Routes.inspection();
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();
-    else if (route === 'rapports') await Routes.rapports();
+    else if (route === 'rapports') { location.hash = '#/inspection'; return; }
     else if (route === 'eau' && !params[0]) await Routes.eau();
     else if (route === 'eau' && params[0] === 'nouveau') await Routes['eau/nouveau']();
     else if (route === 'eau' && params[0] === 'voir') await Routes['eau/voir'](decodeURIComponent(params[1] || ''));
