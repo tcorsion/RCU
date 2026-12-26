@@ -438,32 +438,62 @@ Routes.fiche = async function (id) {
 
 /* ---------- Inspection : liste des formulaires ---------- */
 Routes.inspection = async function () {
-  const data = await loadData();
   const insp = await DB.all('inspections');
   view.innerHTML = `
     <h2 class="page-title">🦺 Inspection SST</h2>
-    <p class="page-sub">Remplis le formulaire sur le terrain (saisie enregistrée localement, même hors-ligne), puis retrouve ici tes rapports d'inspection.</p>
-    <h3 style="margin:14px 0 8px">Nouveau contrôle</h3>
-    <div class="list">
-      ${data.checklists.map(cl => `
-        <a class="list-item" href="#/inspection/nouveau/${cl.id}">
-          <span class="doc-ico">🦺</span>
-          <span class="grow">
-            <span class="title">${esc(cl.title)}</span><br>
-            <span class="meta">${esc(cl.desc || '')} · ${(cl.categories || []).reduce((n, c) => n + (c.points || []).length, 0)} points de contrôle</span>
-          </span>
-          <span class="badge warn">Nouveau</span>
-        </a>`).join('')}
+    <p class="page-sub">Que veux-tu faire ?</p>
+    <div class="tiles">
+      <a class="tile cta" href="#/inspection/nouveau">
+        <span class="ico">➕</span><span class="t">Nouvelle inspection</span>
+        <span class="d">Remplir un formulaire sur le terrain (saisie locale, même hors-ligne)</span>
+      </a>
+      <a class="tile" href="#/inspection/rapports">
+        <span class="ico">📋</span><span class="t">Consulter les rapports</span>
+        <span class="d">${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV</span>
+      </a>
+      ${App.draft ? `
+      <a class="tile" href="#/inspection/remplir">
+        <span class="ico">✏️</span><span class="t">Reprendre le brouillon</span>
+        <span class="d">${esc(App.draft.checklistTitle || 'Inspection en cours')}</span>
+      </a>` : ''}
     </div>
-    <h3 style="margin:18px 0 8px">📋 Rapports d'inspection enregistrés (${insp.length})</h3>
+  `;
+};
+
+/* ---------- Inspection : liste des rapports enregistrés ---------- */
+Routes['inspection/rapports'] = async function () {
+  const insp = await DB.all('inspections');
+  view.innerHTML = `
+    <p class="no-print"><a href="#/inspection">← Retour à Inspection SST</a></p>
+    <h2 class="page-title">📋 Rapports d'inspection</h2>
+    <p class="page-sub">Historique enregistré sur cet appareil.</p>
     ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
-      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée pour l'instant.</div>`}
+      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée.<br><br><a class="btn" href="#/inspection/nouveau">Faire une inspection SST</a></div>`}
   `;
 };
 
 /* ---------- Inspection : nouveau / reprise de brouillon ---------- */
 Routes['inspection/nouveau'] = async function (clId) {
   const data = await loadData();
+  if (!clId) {
+    view.innerHTML = `
+      <p class="no-print"><a href="#/inspection">← Retour à Inspection SST</a></p>
+      <h2 class="page-title">➕ Nouvelle inspection</h2>
+      <p class="page-sub">Choisis le formulaire à remplir sur le terrain.</p>
+      <div class="list">
+        ${data.checklists.map(cl => `
+          <a class="list-item" href="#/inspection/nouveau/${cl.id}">
+            <span class="doc-ico">🦺</span>
+            <span class="grow">
+              <span class="title">${esc(cl.title)}</span><br>
+              <span class="meta">${esc(cl.desc || '')} · ${(cl.categories || []).reduce((n, c) => n + (c.points || []).length, 0)} points de contrôle</span>
+            </span>
+            <span class="badge warn">Nouveau</span>
+          </a>`).join('')}
+      </div>
+    `;
+    return;
+  }
   const cl = data.checklists.find(c => c.id === clId);
   if (!cl) { view.innerHTML = `<div class="empty">Formulaire introuvable. <a href="#/inspection">Retour</a></div>`; return; }
   App.draft = {
@@ -599,7 +629,7 @@ Routes['inspection/remplir'] = async function () {
       await DB.put('inspections', d);
       App.draft = null;
       toast('✅ Inspection enregistrée');
-      location.hash = '#/inspection';
+      location.hash = '#/inspection/rapports';
     };
     $('#btn-pv').onclick = async () => {
       d.updatedAt = new Date().toISOString();
@@ -1536,6 +1566,7 @@ async function router() {
     else if (route === 'marquages' && params[0] === 'pdf') await Routes['marquages/pdf'](decodeURIComponent(params[1] || ''));
     else if (route === 'inspection' && !params[0]) await Routes.inspection();
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
+    else if (route === 'inspection' && params[0] === 'rapports') await Routes['inspection/rapports']();
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();
     else if (route === 'rapports') { location.hash = '#/inspection'; return; }
     else if (route === 'eau' && !params[0]) await Routes.eau();
