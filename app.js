@@ -1539,34 +1539,39 @@ Routes.utilitaires = async function () {
   `;
 };
 
-/* Dimensions des tubes pré-isolés en ISOLATION RENFORCÉE (série 2 NF EN 253,
-   dite « isolation + » / isolation 2 chez Renalia RENAPIPE) :
-   da = Ø ext. tube acier, epAcier = ép. paroi acier, di = Ø int., gaine = Ø ext. gaine PE */
+/* Dimensions des tubes pré-isolés NF EN 253 (gamme Renalia RENAPIPE « isolation simple / + / ++ ») :
+   da = Ø ext. tube acier, epAcier = ép. paroi acier, di = Ø int.,
+   g1/g2/g3 = Ø ext. gaine PE selon la série d'isolation 1 (standard), 2 (renforcée), 3 (spéciale) */
+const PREISO_SERIES = [
+  { id: 1, label: 'Série 1 — isolation standard (« simple »)' },
+  { id: 2, label: 'Série 2 — isolation renforcée (« isolation + »)' },
+  { id: 3, label: 'Série 3 — isolation spéciale (« isolation ++ »)' },
+];
 const PREISO_TABLE = [
-  { dn: 'DN20',  da: 26.9,  epAcier: 2.6, di: 21.7,  gaine: 110 },
-  { dn: 'DN25',  da: 33.7,  epAcier: 3.2, di: 27.3,  gaine: 110 },
-  { dn: 'DN32',  da: 42.4,  epAcier: 3.2, di: 36.0,  gaine: 125 },
-  { dn: 'DN40',  da: 48.3,  epAcier: 3.2, di: 41.9,  gaine: 125 },
-  { dn: 'DN50',  da: 60.3,  epAcier: 3.2, di: 53.9,  gaine: 140 },
-  { dn: 'DN65',  da: 76.1,  epAcier: 3.2, di: 69.7,  gaine: 160 },
-  { dn: 'DN80',  da: 88.9,  epAcier: 3.6, di: 81.7,  gaine: 180 },
-  { dn: 'DN100', da: 114.3, epAcier: 4.0, di: 106.3, gaine: 225 },
-  { dn: 'DN125', da: 139.7, epAcier: 4.0, di: 131.7, gaine: 250 },
-  { dn: 'DN150', da: 168.3, epAcier: 4.5, di: 159.3, gaine: 280 },
-  { dn: 'DN200', da: 219.1, epAcier: 6.3, di: 206.5, gaine: 355 },
-  { dn: 'DN250', da: 273.0, epAcier: 6.3, di: 260.4, gaine: 450 },
-  { dn: 'DN300', da: 323.9, epAcier: 7.1, di: 309.7, gaine: 500 },
-  { dn: 'DN350', da: 355.6, epAcier: 8.0, di: 339.6, gaine: 560 },
-  { dn: 'DN400', da: 406.4, epAcier: 8.0, di: 390.4, gaine: 630 },
+  { dn: 'DN20',  da: 26.9,  epAcier: 2.6, di: 21.7,  g1: 90,  g2: 110, g3: 125 },
+  { dn: 'DN25',  da: 33.7,  epAcier: 3.2, di: 27.3,  g1: 90,  g2: 110, g3: 125 },
+  { dn: 'DN32',  da: 42.4,  epAcier: 3.2, di: 36.0,  g1: 110, g2: 125, g3: 140 },
+  { dn: 'DN40',  da: 48.3,  epAcier: 3.2, di: 41.9,  g1: 110, g2: 125, g3: 140 },
+  { dn: 'DN50',  da: 60.3,  epAcier: 3.2, di: 53.9,  g1: 125, g2: 140, g3: 160 },
+  { dn: 'DN65',  da: 76.1,  epAcier: 3.2, di: 69.7,  g1: 140, g2: 160, g3: 180 },
+  { dn: 'DN80',  da: 88.9,  epAcier: 3.6, di: 81.7,  g1: 160, g2: 180, g3: 200 },
+  { dn: 'DN100', da: 114.3, epAcier: 4.0, di: 106.3, g1: 200, g2: 225, g3: 250 },
+  { dn: 'DN125', da: 139.7, epAcier: 4.0, di: 131.7, g1: 225, g2: 250, g3: 280 },
+  { dn: 'DN150', da: 168.3, epAcier: 4.5, di: 159.3, g1: 250, g2: 280, g3: 315 },
+  { dn: 'DN200', da: 219.1, epAcier: 6.3, di: 206.5, g1: 315, g2: 355, g3: 400 },
+  { dn: 'DN250', da: 273.0, epAcier: 6.3, di: 260.4, g1: 400, g2: 450, g3: 500 },
+  { dn: 'DN300', da: 323.9, epAcier: 7.1, di: 309.7, g1: 450, g2: 500, g3: 560 },
+  { dn: 'DN350', da: 355.6, epAcier: 8.0, di: 339.6, g1: 500, g2: 560, g3: 630 },
+  { dn: 'DN400', da: 406.4, epAcier: 8.0, di: 390.4, g1: 560, g2: 630, g3: 710 },
 ];
 
-function preisoSvg(t) {
+function preisoSvg(t, gaine) {
   const cx = 135, cy = 150, maxR = 112;
-  const k = maxR / (t.gaine / 2);
-  const rG = t.gaine / 2 * k, rA = t.da / 2 * k, rI = t.di / 2 * k;
-  const epIso = ((t.gaine - t.da) / 2).toFixed(1);
+  const k = maxR / (gaine / 2);
+  const rG = gaine / 2 * k, rA = t.da / 2 * k, rI = t.di / 2 * k;
+  const epIso = ((gaine - t.da) / 2).toFixed(1);
   const labels = [
-    { r: rG,           a: -42, y: 42,  text: `Ø ext. gaine PE : ${t.gaine} mm` },
+    { r: rG,           a: -42, y: 42,  text: `Ø ext. gaine PE : ${gaine} mm` },
     { r: (rG + rA) / 2, a: -16, y: 102, text: `Ép. isolant PUR : ${epIso} mm` },
     { r: rA,           a: 16,  y: 198, text: `Ø ext. tube acier : ${t.da} mm (ép. ${t.epAcier} mm)` },
     { r: rI,           a: 42,  y: 258, text: `Ø intérieur : ${t.di} mm` },
@@ -1593,17 +1598,24 @@ function preisoSvg(t) {
 
 Routes['tube-preisole'] = async function () {
   const opts = PREISO_TABLE.map(t => `<option value="${t.dn}">${t.dn}</option>`).join('');
+  const serieOpts = PREISO_SERIES.map(s => `<option value="${s.id}"${s.id === 2 ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
   view.innerHTML = `
     <h2 class="page-title">🛢️ Tube pré-isolé</h2>
-    <p class="page-sub">Caractéristiques d'un tube pré-isolé en <strong>isolation renforcée</strong> (série 2 NF EN 253 — gamme « isolation + » Renalia RENAPIPE) : tube acier + isolant PUR + gaine PE.</p>
+    <p class="page-sub">Caractéristiques d'un tube pré-isolé (tube acier + isolant PUR + gaine PE) — tube pré-isolé NF EN 253, gamme Renalia RENAPIPE.</p>
     <div class="card">
-      <div class="field" style="max-width:280px">
-        <label>Diamètre nominal</label>
-        <select id="tp-dn">${opts}</select>
+      <div class="grid2">
+        <div class="field">
+          <label>Série d'isolation</label>
+          <select id="tp-serie">${serieOpts}</select>
+        </div>
+        <div class="field">
+          <label>Diamètre nominal</label>
+          <select id="tp-dn">${opts}</select>
+        </div>
       </div>
       <div id="tp-coupe"></div>
       <table class="cr-tab" id="tp-tab" style="margin-top:12px"></table>
-      <p class="small muted" style="margin-top:8px">Coupe à l'échelle : gaine PE (gris foncé) → isolant PUR (orange) → tube acier (bord gris) → alésage (blanc). Valeurs indicatives série 2 (isolation renforcée) NF EN 253 ; se référer au catalogue Renalia pour les cotes contractuelles.</p>
+      <p class="small muted" style="margin-top:8px">Coupe à l'échelle : gaine PE (gris foncé) → isolant PUR (orange) → tube acier (bord gris) → alésage (blanc). Valeurs indicatives NF EN 253 selon la série choisie ; se référer au catalogue Renalia pour les cotes contractuelles.</p>
     </div>
     <div class="btn-row" style="margin-top:14px">
       <a class="btn secondary" href="#/utilitaires">← Retour aux utilitaires</a>
@@ -1612,16 +1624,19 @@ Routes['tube-preisole'] = async function () {
 
   const render = () => {
     const t = PREISO_TABLE.find(x => x.dn === $('#tp-dn', view).value) || PREISO_TABLE[0];
-    const epIso = ((t.gaine - t.da) / 2).toFixed(1);
-    $('#tp-coupe', view).innerHTML = preisoSvg(t);
+    const serie = Number($('#tp-serie', view).value) || 2;
+    const gaine = t['g' + serie];
+    const epIso = ((gaine - t.da) / 2).toFixed(1);
+    $('#tp-coupe', view).innerHTML = preisoSvg(t, gaine);
     $('#tp-tab', view).innerHTML = `
-      <tr><th>${t.dn}</th><th>Ø intérieur</th><th>Ø ext. tube acier</th><th>Ép. acier</th><th>Ép. isolant PUR</th><th>Ø ext. gaine PE</th></tr>
+      <tr><th>${t.dn} — série ${serie}</th><th>Ø intérieur</th><th>Ø ext. tube acier</th><th>Ép. acier</th><th>Ép. isolant PUR</th><th>Ø ext. gaine PE</th></tr>
       <tr>
         <td><strong>${t.dn}</strong></td><td>${t.di} mm</td><td>${t.da} mm</td>
-        <td>${t.epAcier} mm</td><td>${epIso} mm</td><td>${t.gaine} mm</td>
+        <td>${t.epAcier} mm</td><td>${epIso} mm</td><td>${gaine} mm</td>
       </tr>`;
   };
   $('#tp-dn', view).onchange = render;
+  $('#tp-serie', view).onchange = render;
   render();
 };
 
