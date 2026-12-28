@@ -253,7 +253,7 @@ Routes.accueil = async function () {
     marquages: `${marquages.length} CR de marquage-piquetage enregistré(s)`,
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
     inspection: `Check-list de sous-station à remplir sur le terrain + ${insp.length} rapport(s) d'inspection enregistré(s)`,
-    eau: `${(await DB.all('calculs-eau')).length} calcul(s) de volume d'eau enregistré(s)`,
+    utilitaires: `Petits outils : 💧 volume d'eau (m³) — ${(await DB.all('calculs-eau')).length} calcul(s), 🛢️ tube pré-isolé…`,
   };
 
   view.innerHTML = `
@@ -438,32 +438,62 @@ Routes.fiche = async function (id) {
 
 /* ---------- Inspection : liste des formulaires ---------- */
 Routes.inspection = async function () {
-  const data = await loadData();
   const insp = await DB.all('inspections');
   view.innerHTML = `
     <h2 class="page-title">🦺 Inspection SST</h2>
-    <p class="page-sub">Remplis le formulaire sur le terrain (saisie enregistrée localement, même hors-ligne), puis retrouve ici tes rapports d'inspection.</p>
-    <h3 style="margin:14px 0 8px">Nouveau contrôle</h3>
-    <div class="list">
-      ${data.checklists.map(cl => `
-        <a class="list-item" href="#/inspection/nouveau/${cl.id}">
-          <span class="doc-ico">🦺</span>
-          <span class="grow">
-            <span class="title">${esc(cl.title)}</span><br>
-            <span class="meta">${esc(cl.desc || '')} · ${(cl.categories || []).reduce((n, c) => n + (c.points || []).length, 0)} points de contrôle</span>
-          </span>
-          <span class="badge warn">Nouveau</span>
-        </a>`).join('')}
+    <p class="page-sub">Que veux-tu faire ?</p>
+    <div class="tiles">
+      <a class="tile cta" href="#/inspection/nouveau">
+        <span class="ico">➕</span><span class="t">Nouvelle inspection</span>
+        <span class="d">Remplir un formulaire sur le terrain (saisie locale, même hors-ligne)</span>
+      </a>
+      <a class="tile" href="#/inspection/rapports">
+        <span class="ico">📋</span><span class="t">Consulter les rapports</span>
+        <span class="d">${insp.length} inspection(s) enregistrée(s) — voir / exporter les PV</span>
+      </a>
+      ${App.draft ? `
+      <a class="tile" href="#/inspection/remplir">
+        <span class="ico">✏️</span><span class="t">Reprendre le brouillon</span>
+        <span class="d">${esc(App.draft.checklistTitle || 'Inspection en cours')}</span>
+      </a>` : ''}
     </div>
-    <h3 style="margin:18px 0 8px">📋 Rapports d'inspection enregistrés (${insp.length})</h3>
+  `;
+};
+
+/* ---------- Inspection : liste des rapports enregistrés ---------- */
+Routes['inspection/rapports'] = async function () {
+  const insp = await DB.all('inspections');
+  view.innerHTML = `
+    <p class="no-print"><a href="#/inspection">← Retour à Inspection SST</a></p>
+    <h2 class="page-title">📋 Rapports d'inspection</h2>
+    <p class="page-sub">Historique enregistré sur cet appareil.</p>
     ${insp.length ? `<div class="list">${insp.map(renderInspItem).join('')}</div>`
-      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée pour l'instant.</div>`}
+      : `<div class="empty"><span class="ico">🦺</span>Aucune inspection enregistrée.<br><br><a class="btn" href="#/inspection/nouveau">Faire une inspection SST</a></div>`}
   `;
 };
 
 /* ---------- Inspection : nouveau / reprise de brouillon ---------- */
 Routes['inspection/nouveau'] = async function (clId) {
   const data = await loadData();
+  if (!clId) {
+    view.innerHTML = `
+      <p class="no-print"><a href="#/inspection">← Retour à Inspection SST</a></p>
+      <h2 class="page-title">➕ Nouvelle inspection</h2>
+      <p class="page-sub">Choisis le formulaire à remplir sur le terrain.</p>
+      <div class="list">
+        ${data.checklists.map(cl => `
+          <a class="list-item" href="#/inspection/nouveau/${cl.id}">
+            <span class="doc-ico">🦺</span>
+            <span class="grow">
+              <span class="title">${esc(cl.title)}</span><br>
+              <span class="meta">${esc(cl.desc || '')} · ${(cl.categories || []).reduce((n, c) => n + (c.points || []).length, 0)} points de contrôle</span>
+            </span>
+            <span class="badge warn">Nouveau</span>
+          </a>`).join('')}
+      </div>
+    `;
+    return;
+  }
   const cl = data.checklists.find(c => c.id === clId);
   if (!cl) { view.innerHTML = `<div class="empty">Formulaire introuvable. <a href="#/inspection">Retour</a></div>`; return; }
   App.draft = {
@@ -599,7 +629,7 @@ Routes['inspection/remplir'] = async function () {
       await DB.put('inspections', d);
       App.draft = null;
       toast('✅ Inspection enregistrée');
-      location.hash = '#/inspection';
+      location.hash = '#/inspection/rapports';
     };
     $('#btn-pv').onclick = async () => {
       d.updatedAt = new Date().toISOString();
@@ -1489,6 +1519,128 @@ Routes['marquages/pdf'] = async function (id) {
 };
 
 /* ============================================================
+   Module Utilitaires (hub) + outil tube pré-isolé
+   ============================================================ */
+Routes.utilitaires = async function () {
+  const calculs = await DB.all('calculs-eau');
+  view.innerHTML = `
+    <h2 class="page-title">🧰 Utilitaires</h2>
+    <p class="page-sub">Les petits outils du terrain.</p>
+    <div class="tiles">
+      <a class="tile" href="#/eau">
+        <span class="ico">💧</span><span class="t">Volume d'eau (m³)</span>
+        <span class="d">Volume d'eau d'un réseau à partir des tronçons (DN × longueur) — ${calculs.length} calcul(s) enregistré(s)</span>
+      </a>
+      <a class="tile" href="#/tube-preisole">
+        <span class="ico">🛢️</span><span class="t">Tube pré-isolé</span>
+        <span class="d">Coupe et caractéristiques (Ø int., Ø ext., épaisseur d'isolant) selon le DN</span>
+      </a>
+    </div>
+  `;
+};
+
+/* Dimensions des tubes pré-isolés NF EN 253 (gamme Renalia RENAPIPE « isolation simple / + / ++ ») :
+   da = Ø ext. tube acier, epAcier = ép. paroi acier, di = Ø int.,
+   g1/g2/g3 = Ø ext. gaine PE selon la série d'isolation 1 (standard), 2 (renforcée), 3 (spéciale) */
+const PREISO_SERIES = [
+  { id: 1, label: 'Série 1 — isolation standard (« simple »)' },
+  { id: 2, label: 'Série 2 — isolation renforcée (« isolation + »)' },
+  { id: 3, label: 'Série 3 — isolation spéciale (« isolation ++ »)' },
+];
+const PREISO_TABLE = [
+  { dn: 'DN20',  da: 26.9,  epAcier: 2.6, di: 21.7,  g1: 90,  g2: 110, g3: 125 },
+  { dn: 'DN25',  da: 33.7,  epAcier: 3.2, di: 27.3,  g1: 90,  g2: 110, g3: 125 },
+  { dn: 'DN32',  da: 42.4,  epAcier: 3.2, di: 36.0,  g1: 110, g2: 125, g3: 140 },
+  { dn: 'DN40',  da: 48.3,  epAcier: 3.2, di: 41.9,  g1: 110, g2: 125, g3: 140 },
+  { dn: 'DN50',  da: 60.3,  epAcier: 3.2, di: 53.9,  g1: 125, g2: 140, g3: 160 },
+  { dn: 'DN65',  da: 76.1,  epAcier: 3.2, di: 69.7,  g1: 140, g2: 160, g3: 180 },
+  { dn: 'DN80',  da: 88.9,  epAcier: 3.6, di: 81.7,  g1: 160, g2: 180, g3: 200 },
+  { dn: 'DN100', da: 114.3, epAcier: 4.0, di: 106.3, g1: 200, g2: 225, g3: 250 },
+  { dn: 'DN125', da: 139.7, epAcier: 4.0, di: 131.7, g1: 225, g2: 250, g3: 280 },
+  { dn: 'DN150', da: 168.3, epAcier: 4.5, di: 159.3, g1: 250, g2: 280, g3: 315 },
+  { dn: 'DN200', da: 219.1, epAcier: 6.3, di: 206.5, g1: 315, g2: 355, g3: 400 },
+  { dn: 'DN250', da: 273.0, epAcier: 6.3, di: 260.4, g1: 400, g2: 450, g3: 500 },
+  { dn: 'DN300', da: 323.9, epAcier: 7.1, di: 309.7, g1: 450, g2: 500, g3: 560 },
+  { dn: 'DN350', da: 355.6, epAcier: 8.0, di: 339.6, g1: 500, g2: 560, g3: 630 },
+  { dn: 'DN400', da: 406.4, epAcier: 8.0, di: 390.4, g1: 560, g2: 630, g3: 710 },
+];
+
+function preisoSvg(t, gaine) {
+  const cx = 135, cy = 150, maxR = 112;
+  const k = maxR / (gaine / 2);
+  const rG = gaine / 2 * k, rA = t.da / 2 * k, rI = t.di / 2 * k;
+  const epIso = ((gaine - t.da) / 2).toFixed(1);
+  const labels = [
+    { r: rG,           a: -42, y: 42,  text: `Ø ext. gaine PE : ${gaine} mm` },
+    { r: (rG + rA) / 2, a: -16, y: 102, text: `Ép. isolant PUR : ${epIso} mm` },
+    { r: rA,           a: 16,  y: 198, text: `Ø ext. tube acier : ${t.da} mm (ép. ${t.epAcier} mm)` },
+    { r: rI,           a: 42,  y: 258, text: `Ø intérieur : ${t.di} mm` },
+  ];
+  const lines = labels.map(L => {
+    const rad = L.a * Math.PI / 180;
+    const x1 = cx + L.r * Math.cos(rad), y1 = cy - L.r * Math.sin(rad);
+    const x2 = cx + maxR + 14;
+    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2}" y2="${L.y}" stroke="#888" stroke-width="1"/>
+      <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="2.6" fill="#c2410c"/>
+      <text x="${x2 + 6}" y="${L.y + 4}" font-size="12.5" fill="currentColor">${L.text}</text>`;
+  }).join('');
+  return `
+  <svg viewBox="0 0 470 300" style="width:100%;max-width:520px;display:block;margin:0 auto" role="img" aria-label="Coupe du tube pré-isolé ${t.dn}">
+    <circle cx="${cx}" cy="${cy}" r="${rG.toFixed(1)}" fill="#3f3f46"/>
+    <circle cx="${cx}" cy="${cy}" r="${rA.toFixed(1)}" fill="#f59e0b"/>
+    <circle cx="${cx}" cy="${cy}" r="${((rA + rI) / 2).toFixed(1)}" fill="none" stroke="#d97706" stroke-width="1" stroke-dasharray="3 3"/>
+    <circle cx="${cx}" cy="${cy}" r="${rI.toFixed(1)}" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.5"/>
+    <circle cx="${cx}" cy="${cy}" r="${(rI + 2).toFixed(1)}" fill="#ffffff"/>
+    ${lines}
+    <text x="${cx}" y="${cy + maxR + 18}" font-size="11" fill="#888" text-anchor="middle">coupe à l'échelle — ${t.dn}</text>
+  </svg>`;
+}
+
+Routes['tube-preisole'] = async function () {
+  const opts = PREISO_TABLE.map(t => `<option value="${t.dn}">${t.dn}</option>`).join('');
+  const serieOpts = PREISO_SERIES.map(s => `<option value="${s.id}"${s.id === 2 ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  view.innerHTML = `
+    <h2 class="page-title">🛢️ Tube pré-isolé</h2>
+    <p class="page-sub">Caractéristiques d'un tube pré-isolé (tube acier + isolant PUR + gaine PE) — tube pré-isolé NF EN 253, gamme Renalia RENAPIPE.</p>
+    <div class="card">
+      <div class="grid2">
+        <div class="field">
+          <label>Série d'isolation</label>
+          <select id="tp-serie">${serieOpts}</select>
+        </div>
+        <div class="field">
+          <label>Diamètre nominal</label>
+          <select id="tp-dn">${opts}</select>
+        </div>
+      </div>
+      <div id="tp-coupe"></div>
+      <table class="cr-tab" id="tp-tab" style="margin-top:12px"></table>
+      <p class="small muted" style="margin-top:8px">Coupe à l'échelle : gaine PE (gris foncé) → isolant PUR (orange) → tube acier (bord gris) → alésage (blanc). Valeurs indicatives NF EN 253 selon la série choisie ; se référer au catalogue Renalia pour les cotes contractuelles.</p>
+    </div>
+    <div class="btn-row" style="margin-top:14px">
+      <a class="btn secondary" href="#/utilitaires">← Retour aux utilitaires</a>
+    </div>
+  `;
+
+  const render = () => {
+    const t = PREISO_TABLE.find(x => x.dn === $('#tp-dn', view).value) || PREISO_TABLE[0];
+    const serie = Number($('#tp-serie', view).value) || 2;
+    const gaine = t['g' + serie];
+    const epIso = ((gaine - t.da) / 2).toFixed(1);
+    $('#tp-coupe', view).innerHTML = preisoSvg(t, gaine);
+    $('#tp-tab', view).innerHTML = `
+      <tr><th>${t.dn} — série ${serie}</th><th>Ø intérieur</th><th>Ø ext. tube acier</th><th>Ép. acier</th><th>Ép. isolant PUR</th><th>Ø ext. gaine PE</th></tr>
+      <tr>
+        <td><strong>${t.dn}</strong></td><td>${t.di} mm</td><td>${t.da} mm</td>
+        <td>${t.epAcier} mm</td><td>${epIso} mm</td><td>${gaine} mm</td>
+      </tr>`;
+  };
+  $('#tp-dn', view).onchange = render;
+  $('#tp-serie', view).onchange = render;
+  render();
+};
+
+/* ============================================================
    Routeur + ruban + initialisation
    ============================================================ */
 const TABS = [
@@ -1498,7 +1650,7 @@ const TABS = [
   { route: 'marquages', ico: '📍', label: 'Marquage' },
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
-  { route: 'eau', ico: '💧', label: 'Eau m³' },
+  { route: 'utilitaires', ico: '🧰', label: 'Utilitaires' },
 ];
 
 function renderTabbar(route) {
@@ -1536,8 +1688,11 @@ async function router() {
     else if (route === 'marquages' && params[0] === 'pdf') await Routes['marquages/pdf'](decodeURIComponent(params[1] || ''));
     else if (route === 'inspection' && !params[0]) await Routes.inspection();
     else if (route === 'inspection' && params[0] === 'nouveau') await Routes['inspection/nouveau'](params[1]);
+    else if (route === 'inspection' && params[0] === 'rapports') await Routes['inspection/rapports']();
     else if (route === 'inspection' && params[0] === 'remplir') await Routes['inspection/remplir']();
     else if (route === 'rapports') { location.hash = '#/inspection'; return; }
+    else if (route === 'utilitaires') await Routes.utilitaires();
+    else if (route === 'tube-preisole') await Routes['tube-preisole']();
     else if (route === 'eau' && !params[0]) await Routes.eau();
     else if (route === 'eau' && params[0] === 'nouveau') await Routes['eau/nouveau']();
     else if (route === 'eau' && params[0] === 'voir') await Routes['eau/voir'](decodeURIComponent(params[1] || ''));
