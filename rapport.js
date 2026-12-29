@@ -149,17 +149,27 @@ async function main() {
     </div>
 
     <div class="card">
-      <h3>Signature</h3>
-      ${r.signature ? `<img src="${r.signature}" alt="signature" style="max-width:320px;border:1px solid var(--line);border-radius:8px">` :
-      `<div class="no-print">
-         <p class="muted small">Signe ci-dessous (doigt ou souris) :</p>
-         <canvas class="sig-canvas" id="sig"></canvas>
-         <div class="btn-row">
-           <button class="btn secondary" id="sig-clear">Effacer</button>
-           <button class="btn" id="sig-save">Enregistrer la signature</button>
-         </div>
-       </div>`}
-      <p class="small muted">Signé par : ${esc(h.technicien || '____________________')} — le ${fmtDate(h.date)}</p>
+      <h3>Signatures</h3>
+      <div class="grid2">
+        <div>
+          <p class="small muted"><strong>Vérificateur</strong>${r.signature ? '' : ' — signe ci-dessous (doigt ou souris)'}</p>
+          ${r.signature
+            ? `<img src="${r.signature}" alt="signature vérificateur" style="max-width:100%;border:1px solid var(--line);border-radius:8px">`
+            : `<div class="no-print"><canvas class="sig-canvas" id="sig1"></canvas>
+         <div class="btn-row"><button class="btn secondary" id="sig1-clear">Effacer</button></div></div>`}
+          <p class="small muted">${esc(h.technicien || '____________________')}</p>
+        </div>
+        <div>
+          <p class="small muted"><strong>Exploitant / MOA</strong> (contre-signature)${r.signature2 ? '' : ' — signe ci-dessous'}</p>
+          ${r.signature2
+            ? `<img src="${r.signature2}" alt="contre-signature" style="max-width:100%;border:1px solid var(--line);border-radius:8px">`
+            : `<div class="no-print"><canvas class="sig-canvas" id="sig2"></canvas>
+         <div class="btn-row"><button class="btn secondary" id="sig2-clear">Effacer</button></div></div>`}
+          <p class="small muted">nom : ____________________</p>
+        </div>
+      </div>
+      <div class="no-print btn-row" style="margin-top:8px"><button class="btn" id="sig-save">💾 Enregistrer les signatures</button></div>
+      <p class="small muted">Fait le ${fmtDate(h.date || r.updatedAt)}</p>
     </div>
   `;
 
@@ -186,8 +196,10 @@ async function main() {
   };
 
   // signature tactile
-  const canvas = $('#sig');
-  if (canvas) {
+  // deux pads de signature : vérificateur (sig1) + exploitant/MOA (sig2)
+  function initSig(canvasId, clearId) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return null;
     const ctx = canvas.getContext('2d');
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -210,14 +222,19 @@ async function main() {
     window.addEventListener('mouseup', end);
     canvas.addEventListener('touchstart', start, { passive: false }); canvas.addEventListener('touchmove', move, { passive: false });
     canvas.addEventListener('touchend', end);
-    $('#sig-clear').onclick = () => { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); };
-    $('#sig-save').onclick = async () => {
-      r.signature = canvas.toDataURL('image/png');
-      r.updatedAt = new Date().toISOString();
-      await DB.put(r);
-      main();
-    };
+    document.getElementById(clearId).onclick = () => { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); };
+    return () => canvas.toDataURL('image/png');
   }
+  const s1 = initSig('sig1', 'sig1-clear');
+  const s2 = initSig('sig2', 'sig2-clear');
+  const saveBtn = $('#sig-save');
+  if (saveBtn) saveBtn.onclick = async () => {
+    if (s1) r.signature = s1();
+    if (s2) r.signature2 = s2();
+    r.updatedAt = new Date().toISOString();
+    await DB.put(r);
+    main();
+  };
 }
 
 main();

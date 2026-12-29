@@ -53,92 +53,6 @@ function initTheme() {
   applyTheme(dark);
 }
 
-/* ---------- verrouillage par code PIN ---------- */
-function pinHash(pin) {
-  // hash local simple (djb2) — verrou d'accès, pas du chiffrement
-  let h = 5381;
-  const s = 'cu|' + pin;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-  return h.toString(16);
-}
-function initLock() {
-  const pin = localStorage.getItem('cu_pin');
-  const screen = $('#lock-screen');
-  if (!pin || !screen) { if (screen) screen.classList.add('hidden'); return; }
-  screen.classList.remove('hidden');
-  const input = $('#lock-pin');
-  const err = $('#lock-error');
-  const tryUnlock = () => {
-    if (pinHash(input.value) === pin) {
-      screen.classList.add('hidden');
-      input.value = '';
-      if (err) err.classList.add('hidden');
-    } else {
-      if (err) err.classList.remove('hidden');
-      input.value = '';
-      input.focus();
-    }
-  };
-  $('#lock-ok').onclick = tryUnlock;
-  input.onkeydown = (e) => { if (e.key === 'Enter') tryUnlock(); };
-  input.focus();
-}
-
-/* ---------- carte de gestion du PIN (accueil) ---------- */
-function renderPinZone() {
-  const zone = $('#pin-zone');
-  if (!zone) return;
-  if (!localStorage.getItem('cu_pin')) {
-    zone.innerHTML = `
-      <div class="grid2">
-        <div class="field"><label>Nouveau code PIN (4 à 8 chiffres)</label><input type="password" id="pin-a" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></div>
-        <div class="field"><label>Confirmer le code</label><input type="password" id="pin-b" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></div>
-      </div>
-      <div class="btn-row"><button class="btn" id="pin-set" type="button">🔒 Activer le verrouillage</button></div>
-      <p class="small muted" style="margin:6px 0 0">Le code n'est stocké que sur cet appareil ; l'appli se verrouille à chaque démarrage.</p>`;
-    $('#pin-set', zone).onclick = () => {
-      const a = $('#pin-a', zone).value, b = $('#pin-b', zone).value;
-      if (!/^[0-9]{4,8}$/.test(a)) return toast('❌ Le code doit faire 4 à 8 chiffres');
-      if (a !== b) return toast('❌ Les deux codes ne correspondent pas');
-      localStorage.setItem('cu_pin', pinHash(a));
-      toast('🔒 Verrouillage activé');
-      renderPinZone();
-    };
-  } else {
-    zone.innerHTML = `
-      <p class="small">✅ Un code PIN est actif : l'application se verrouille au démarrage.</p>
-      <div class="btn-row">
-        <button class="btn secondary" id="pin-change" type="button">✏️ Modifier le code</button>
-        <button class="btn danger" id="pin-off" type="button">❌ Désactiver</button>
-      </div>
-      <div id="pin-change-zone"></div>`;
-    $('#pin-off', zone).onclick = () => {
-      if (confirm('Désactiver le verrouillage par code PIN ?')) {
-        localStorage.removeItem('cu_pin');
-        toast('Verrouillage désactivé');
-        renderPinZone();
-      }
-    };
-    $('#pin-change', zone).onclick = () => {
-      const cz = $('#pin-change-zone', zone);
-      cz.innerHTML = `
-        <div class="grid2">
-          <div class="field"><label>Code actuel</label><input type="password" id="pin-old" inputmode="numeric" maxlength="8" autocomplete="off"></div>
-          <div class="field"><label>Nouveau code (4 à 8 chiffres)</label><input type="password" id="pin-new" inputmode="numeric" maxlength="8" autocomplete="off"></div>
-        </div>
-        <div class="btn-row"><button class="btn" id="pin-save" type="button">💾 Enregistrer le nouveau code</button></div>`;
-      $('#pin-save', cz).onclick = () => {
-        const old = $('#pin-old', cz).value, nw = $('#pin-new', cz).value;
-        if (pinHash(old) !== localStorage.getItem('cu_pin')) return toast('❌ Code actuel incorrect');
-        if (!/^[0-9]{4,8}$/.test(nw)) return toast('❌ Le code doit faire 4 à 8 chiffres');
-        localStorage.setItem('cu_pin', pinHash(nw));
-        toast('✅ Code modifié');
-        renderPinZone();
-      };
-    };
-  }
-}
-
 /* ---------- stockage IndexedDB (inspections, projets, avancements, photos) ---------- */
 const DB = {
   db: null,
@@ -233,6 +147,27 @@ Routes.accueil = async function () {
   const pcts = projets.map(p => etapesPctOf(data.forms.projet, p.values)).filter(x => x != null);
   const avProjet = pcts.length ? Math.round(pcts.reduce((s, x) => s + x, 0) / pcts.length) : null;
   const today = new Date().toISOString().slice(0, 10);
+  // échéances dépassées : sous-étapes de chantier dont la fin prévue (df) est passée et pas à 100 %
+  const depassees = [];
+  {
+    const fEt = (data.forms.projet.fields || []).find(x => x.type === 'etapes');
+    if (fEt && fEt.groupes) {
+      for (const p of projets) {
+        const arr = Array.isArray(p.values && p.values.etapes) ? p.values.etapes : [];
+        let idx = 0;
+        for (const g of fEt.groupes) {
+          idx++; // ligne de phase
+          for (const n of (g.etapes || [])) {
+            const i = idx++;
+            const s = arr[i] || {};
+            if (g.pct && s.df && s.df < today && (s.pct == null || s.pct < 100)) {
+              depassees.push({ pid: p.id, projet: p.values?.nom || p.title || 'Projet', etape: g.n + ' — ' + n, df: s.df, pct: s.pct });
+            }
+          }
+        }
+      }
+    }
+  }
   const mes = projets
     .filter(p => p.values?.dateMES && p.values.dateMES >= today)
     .sort((a, b) => (a.values.dateMES || '').localeCompare(b.values.dateMES || ''))
@@ -266,6 +201,13 @@ Routes.accueil = async function () {
       ${mes.length ? `<p class="small" style="margin:6px 0 0">🚀 Prochaines mises en service : ${mes.map(p => `<a href="#/projets/voir/${encodeURIComponent(p.id)}">${esc(p.values.nom || 'Projet')}</a> — ${esc(p.values.dateMES)}`).join(' · ')}</p>` : ''}
     </div>
 
+    ${depassees.length ? `<div class="card" style="margin-top:18px;border-left:4px solid var(--ko)">
+      <h3>⚠️ Échéances dépassées (${depassees.length})</h3>
+      <ul style="margin:6px 0 0;padding-left:18px">
+        ${depassees.map(d => `<li><a href="#/projets/voir/${encodeURIComponent(d.pid)}">${esc(d.projet)}</a> — ${esc(d.etape)} : fin prévue le <strong style="color:var(--ko)">${esc(d.df)}</strong> (${d.pct != null ? d.pct + ' %' : 'avancement non renseigné'})</li>`).join('')}
+      </ul>
+    </div>` : ''}
+
     <div class="tiles">
       ${TABS.filter(t => t.route !== 'accueil').map(t => `
       <a class="tile${t.cta ? ' cta' : ''}" href="#/${t.route}">
@@ -286,12 +228,6 @@ Routes.accueil = async function () {
       <input type="file" id="file-import" accept="application/json,.json" style="display:none">
     </div>
 
-    <div class="card" style="margin-top:18px">
-      <h3>🔒 Verrouillage par code PIN</h3>
-      <p class="muted small">Un code PIN verrouille l'application à chaque démarrage (les données restent locales sur l'appareil).</p>
-      <div id="pin-zone"></div>
-    </div>
-
     ${last.length ? `
     <h3 style="margin:18px 0 10px">Dernières inspections</h3>
     <div class="list">
@@ -307,9 +243,6 @@ Routes.accueil = async function () {
   const gs = $('#global-search', view);
   const gr = $('#global-results', view);
   if (gs && gr) gs.addEventListener('input', () => renderGlobalSearch(gs.value.trim().toLowerCase(), gr, { insp, projets, marquages, data }));
-
-  // carte PIN
-  renderPinZone();
 
 };
 
@@ -745,23 +678,34 @@ function fieldHtml(f, val, projets) {
         </div>`).join('') + `</div>`;
     }
     case 'etapes': {
+      if (f.groupes && Array.isArray(v)) v = null; // ancien format plat -> on repart à zéro
       const cur = Array.isArray(v) ? v : [];
-      const rows = (f.etapes || []).map((e, i) => {
-        const s = cur[i] || {};
-        return `<div class="etape" data-i="${i}" style="border-top:1px dashed var(--line);padding-top:6px;margin-bottom:6px">
-          <label>${esc(e.n)}${e.g ? ` <span class="small muted">· ${esc(e.g)}</span>` : ''}</label>
-          <div class="grid2">
-            <select class="et-etat" data-i="${i}">
-              <option value="">— à faire —</option>
-              <option value="cours" ${s.etat === 'cours' ? 'selected' : ''}>⏳ En cours</option>
-              <option value="fait" ${s.etat === 'fait' ? 'selected' : ''}>✔ Terminé</option>
-            </select>
-            <input type="date" class="et-date" data-i="${i}" value="${esc(s.date || '')}" title="Date (prévue ou réalisée)">
-            ${e.pct ? `<input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="Avancement %">` : ''}
-          </div>
+      let idx = 0;
+      const html = (f.groupes || []).map(g => {
+        const gi = idx++;
+        const gs = cur[gi] || {};
+        const gpct = etapeGroupePct(f, cur, gi);
+        let h = `<div class="etape etape-groupe" data-i="${gi}" style="background:var(--orange-light);border-radius:8px;padding:8px 10px;margin:10px 0 4px">
+          <label><strong>${esc(g.n)}</strong></label>
+          <div class="bar" style="margin-top:6px"><div class="bar-fill bar-g" data-g="${gi}" style="width:${gpct != null ? gpct : 0}%"></div></div>
+          <span class="small muted bar-g-label" data-g="${gi}">${etapeGroupeLabel(gpct)}</span>
         </div>`;
+        h += (g.etapes || []).map(n => {
+          const i = idx++;
+          const s = cur[i] || {};
+          const chantier = !!g.pct;
+          return `<div class="etape etape-item" data-i="${i}" style="padding:6px 10px 6px 26px;border-top:1px dashed var(--line)">
+            <label>${esc(n)}</label>
+            <div class="grid2">
+              ${chantier ? `<input type="date" class="et-d0" data-i="${i}" value="${esc(s.d0 || '')}" title="Prévue du">` : ''}
+              ${chantier ? `<input type="date" class="et-df" data-i="${i}" value="${esc(s.df || '')}" title="Prévue au">` : ''}
+              <input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="Avancement %">
+            </div>
+          </div>`;
+        }).join('');
+        return h;
       }).join('');
-      return `<div class="card"><h3>${lab}</h3>${rows}</div>`;
+      return `<div class="card"><h3>${lab}</h3>${html}</div>`;
     }
     case 'photos': {
       const arr = Array.isArray(v) ? v : [];
@@ -803,17 +747,22 @@ function readField(f) {
     return out;
   }
   if (f.type === 'etapes') {
+    const flat = etapesFlat(f);
     const out = [];
-    for (let i = 0; i < (f.etapes || []).length; i++) {
+    for (let i = 0; i < flat.length; i++) {
       const se = $('.et-etat[data-i="' + i + '"]');
       const sd = $('.et-date[data-i="' + i + '"]');
       const sp = $('.et-pct[data-i="' + i + '"]');
+      const s0 = $('.et-d0[data-i="' + i + '"]');
+      const sf = $('.et-df[data-i="' + i + '"]');
       const o = {
         etat: se ? se.value : '',
         date: sd ? sd.value : '',
         pct: sp && sp.value !== '' ? Number(sp.value) : null,
+        d0: s0 ? s0.value : '',
+        df: sf ? sf.value : '',
       };
-      out[i] = (o.etat || o.date || o.pct != null) ? o : null;
+      out[i] = (o.etat || o.date || o.pct != null || o.d0 || o.df) ? o : null;
     }
     return out;
   }
@@ -844,13 +793,50 @@ function listRouteOf(def) {
   return def.listRoute || (def.id === 'projet' ? 'projets' : 'avancement');
 }
 
-/* % d'avancement d'un enregistrement ayant un champ "etapes" (ex. fiche projet) */
+/* aplatit un champ "etapes" groupé en liste de lignes { n, isGroup, pct } avec index aplati */
+function etapesFlat(f) {
+  const out = [];
+  (f.groupes || []).forEach(g => {
+    out.push({ n: g.n, isGroup: true, pct: !!g.pct });
+    (g.etapes || []).forEach(n => out.push({ n: n, isGroup: false, pct: false }));
+  });
+  return out;
+}
+
+/* % d'une phase = somme des % des sous-étapes / nombre total de sous-étapes
+   (une sous-étape non renseignée compte 0, donc une seule à 100 % ne remplit pas la barre) */
+function etapeGroupePct(f, arr, gi) {
+  const flat = etapesFlat(f);
+  const subs = [];
+  for (let i = gi + 1; i < flat.length && !flat[i].isGroup; i++) subs.push(i);
+  if (!subs.length) return null;
+  const sum = subs.reduce((s, i) => s + (arr[i] && arr[i].pct != null ? arr[i].pct : 0), 0);
+  return Math.round(sum / subs.length);
+}
+
+/* % d'avancement global d'un enregistrement "etapes" = somme des % / nombre de sous-étapes */
 function etapesPctOf(def, values) {
   const f = (def.fields || []).find(x => x.type === 'etapes');
-  if (!f || !f.etapes || !f.etapes.length) return null;
+  if (!f || !f.groupes) return null;
+  const leaves = etapesFlat(f).map((r, i) => ({ r, i })).filter(x => !x.r.isGroup);
+  if (!leaves.length) return null;
   const arr = Array.isArray(values && values.etapes) ? values.etapes : [];
-  const done = arr.filter(x => x && x.etat === 'fait').length;
-  return Math.round(done / f.etapes.length * 100);
+  const sum = leaves.reduce((s, x) => s + (arr[x.i] && arr[x.i].pct != null ? arr[x.i].pct : 0), 0);
+  return Math.round(sum / leaves.length);
+}
+
+/* libellé d'une barre de phase : ✅ validé quand la barre atteint 100 % */
+function etapeGroupeLabel(gp) {
+  return gp == null ? '—' : (gp >= 100 ? '✅ validé — 100 %' : 'avancement ' + gp + ' %');
+}
+
+/* options d'état d'une étape */
+function etapeSelHtml(i, s) {
+  return `<select class="et-etat" data-i="${i}">
+    <option value="">— à faire —</option>
+    <option value="cours" ${s.etat === 'cours' ? 'selected' : ''}>⏳ En cours</option>
+    <option value="fait" ${s.etat === 'fait' ? 'selected' : ''}>✔ Terminé</option>
+  </select>`;
 }
 
 /* ---------- Liste (projets ou avancement) ---------- */
@@ -917,6 +903,24 @@ function listView(defId) {
     }
     render();
   };
+}
+
+/* Export PDF direct : rend le contenu dans une iframe et lance l'impression (choisir « Enregistrer en PDF ») */
+function printRecordStandalone(title, bodyHtml) {
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(iframe);
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write('<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>' + String(title).replace(/[<>&]/g, '') + '</title>' +
+    '<style>body{font-family:system-ui,Arial,sans-serif;margin:24px;color:#1c1917}h2{color:#c2410c}h3{margin:16px 0 6px}.muted{color:#78716c}.small{font-size:.78rem}.card{border:1px solid #e7e5e4;border-radius:12px;padding:14px}table.pv{border-collapse:collapse;width:100%;font-size:12px}table.pv th,table.pv td{border:1px solid #d6d3d1;padding:6px 8px;text-align:left;vertical-align:top}table.pv th{background:#ffedd5}.bar{height:10px;background:#e7e5e4;border-radius:6px;overflow:hidden;margin:4px 0}.bar-fill{height:100%;background:#16a34a}img{max-width:230px;border:1px solid #d6d3d1;border-radius:6px}.photos{display:flex;gap:8px;flex-wrap:wrap}.photo img{width:110px;height:110px;object-fit:cover}</style>' +
+    '</head><body>' + bodyHtml + '</body></html>');
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(() => iframe.remove(), 1500);
+  }, 300);
 }
 
 function exportJson(filename, obj) {
@@ -1054,27 +1058,42 @@ function formReadView(defId, id) {
         return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + '</th></tr>' + (postes || '<tr><td colspan="2" class="muted">—</td></tr>');
       }
       if (f.type === 'etapes') {
+        if (f.groupes && Array.isArray(v)) v = null; // ancien format plat -> reinit
         const arr = Array.isArray(v) ? v : [];
-        const total = (f.etapes || []).length;
-        const done = arr.filter(x => x && x.etat === 'fait').length;
-        const pct = total ? Math.round(done / total * 100) : 0;
-        const rows = (f.etapes || []).map((e, i) => {
-          const s = arr[i] || {};
-          return `<tr data-i="${i}">
-            <td><strong>${esc(e.n)}</strong>${e.g ? ` <span class="small muted">· ${esc(e.g)}</span>` : ''}</td>
-            <td style="width:150px"><select class="et-etat" data-i="${i}">
-              <option value="">— à faire —</option>
-              <option value="cours" ${s.etat === 'cours' ? 'selected' : ''}>⏳ En cours</option>
-              <option value="fait" ${s.etat === 'fait' ? 'selected' : ''}>✔ Terminé</option>
-            </select></td>
-            <td style="width:150px"><input type="date" class="et-date" data-i="${i}" value="${esc(s.date || '')}"></td>
-            <td style="width:110px">${e.pct ? `<input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="%">` : ''}</td>
+        const flat = etapesFlat(f);
+        const leaves = flat.map((r, i) => ({ r, i })).filter(x => !x.r.isGroup);
+        const pct = leaves.length ? Math.round(leaves.reduce((s, x) => s + (arr[x.i] && arr[x.i].pct != null ? arr[x.i].pct : 0), 0) / leaves.length) : 0;
+        let idx = 0;
+        const rows = (f.groupes || []).map(g => {
+          const gi = idx++;
+          const gs = arr[gi] || {};
+          const gpct = etapeGroupePct(f, arr, gi);
+          const chantier = !!g.pct;
+          const grp = `<tr class="etape-groupe" data-i="${gi}" style="background:var(--orange-light)">
+            <td><strong>${esc(g.n)}</strong><br>
+              <div class="bar" style="margin-top:4px"><div class="bar-fill bar-g" data-g="${gi}" style="width:${gpct != null ? gpct : 0}%"></div></div>
+              <span class="small muted bar-g-label" data-g="${gi}">${etapeGroupeLabel(gpct)}</span>
+            </td>
+            <td></td>
+            <td colspan="2"></td>
           </tr>`;
+          const todayStr = new Date().toISOString().slice(0, 10);
+          const items = (g.etapes || []).map(n => {
+            const i = idx++;
+            const s = arr[i] || {};
+            const over = chantier && s.df && s.df < todayStr && (s.pct == null || s.pct < 100);
+            return `<tr data-i="${i}">
+              <td style="padding-left:24px">${esc(n)}${over ? ' <span style="color:var(--ko)">⚠️</span>' : ''}</td>
+              <td style="width:110px"><input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="%"></td>
+              <td colspan="2" style="${over ? 'color:var(--ko);font-weight:bold' : ''}">${chantier ? `du <input type="date" class="et-d0" data-i="${i}" value="${esc(s.d0 || '')}"> au <input type="date" class="et-df" data-i="${i}" value="${esc(s.df || '')}">` : ''}</td>
+            </tr>`;
+          }).join('');
+          return grp + items;
         }).join('');
-        return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + ' — <span class="small" style="font-weight:normal">modifiable ici, enregistré automatiquement</span></th></tr>' +
-          '<tr><td colspan="2"><div class="bar"><div class="bar-fill" id="bar-etapes" style="width:' + pct + '%"></div></div>' +
-          '<span class="small muted" id="bar-etapes-label">' + done + '/' + total + ' étapes terminées — ' + pct + ' %</span></td></tr>' +
-          '<tr><td colspan="2" style="padding:0"><table class="pv" style="margin:0"><tr><th>Étape</th><th>État</th><th>Date</th><th>%</th></tr>' + rows + '</table></td></tr>';
+        return '<tr><th colspan="4" style="background:var(--orange-light)">' + esc(f.label) + ' — <span class="small" style="font-weight:normal">modifiable ici, enregistré automatiquement</span></th></tr>' +
+          '<tr><td colspan="4"><div class="bar"><div class="bar-fill" id="bar-etapes" style="width:' + pct + '%"></div></div>' +
+          '<span class="small muted" id="bar-etapes-label">avancement moyen des sous-étapes — ' + pct + ' %</span></td></tr>' +
+          '<tr><td colspan="4" style="padding:0"><table class="pv" style="margin:0"><tr><th>Étape</th><th>%</th><th colspan="2">Planning prévu</th></tr>' + rows + '</table></td></tr>';
       }
       if (f.type === 'photos') {
         const arr = Array.isArray(v) ? v : [];
@@ -1091,7 +1110,7 @@ function formReadView(defId, id) {
       <p class="no-print"><a href="#/${listRoute}">← Retour à la liste</a></p>
       <h2 class="page-title">${def.ico} ${esc(formTitleOf(def, rec.values))}</h2>
       <p class="page-sub">${esc(def.title)} · enregistrée le ${fmtDate(rec.createdAt)}</p>
-      <div class="card">
+      <div class="card" id="pv-card">
         <table class="pv">${rowsHtml}</table>
       </div>
       ${qrHtml}
@@ -1099,6 +1118,7 @@ function formReadView(defId, id) {
       <div class="btn-row no-print">
         <a class="btn" href="#/${listRoute}/nouveau/${encodeURIComponent(rec.id)}">✏️ Modifier</a>
         ${def.id === 'marquage' ? `<a class="btn secondary" href="#/marquages/pdf/${encodeURIComponent(rec.id)}">📄 CR en PDF</a>` : ''}
+        <button class="btn" id="btn-pdf">📄 Exporter en PDF</button>
         <button class="btn secondary" id="btn-print">🖨 Imprimer / PDF</button>
         <button class="btn secondary" id="btn-export">⬇ Exporter (JSON)</button>
         <button class="btn danger" id="btn-del">🗑 Supprimer</button>
@@ -1106,6 +1126,12 @@ function formReadView(defId, id) {
     `;
 
     $('#btn-print', view).onclick = () => window.print();
+    const bpdf = $('#btn-pdf', view);
+    if (bpdf) bpdf.onclick = () => {
+      const title = formTitleOf(def, rec.values);
+      const body = '<h2>' + esc(title) + '</h2><p class="muted small">' + esc(def.title) + ' · enregistrée le ' + fmtDate(rec.createdAt) + ' · modifiée le ' + fmtDate(rec.updatedAt) + '</p>' + (document.getElementById('pv-card') ? document.getElementById('pv-card').outerHTML : '');
+      printRecordStandalone(title, body);
+    };
 
     $('#btn-export', view).onclick = () => exportJson(formTitleOf(def, rec.values).replace(/[^a-z0-9]+/gi, '_') + '.json', rec);
     $('#btn-del', view).onclick = async () => {
@@ -1129,16 +1155,25 @@ function formReadView(defId, id) {
         rec.values.etapes = arr;
         rec.updatedAt = new Date().toISOString();
         await DB.put(def.store, rec);
-        const total = etapesDef.etapes.length;
-        const done = arr.filter(x => x && x.etat === 'fait').length;
-        const pct = Math.round(done / total * 100);
+        const flat = etapesFlat(etapesDef);
+        const leaves = flat.map((r, i) => ({ r, i })).filter(x => !x.r.isGroup);
+        const pct = leaves.length ? Math.round(leaves.reduce((s, x) => s + (arr[x.i] && arr[x.i].pct != null ? arr[x.i].pct : 0), 0) / leaves.length) : 0;
         const bar = $('#bar-etapes', view);
         if (bar) bar.style.width = pct + '%';
         const lab = $('#bar-etapes-label', view);
-        if (lab) lab.textContent = done + '/' + total + ' étapes terminées — ' + pct + ' %';
+        if (lab) lab.textContent = 'avancement moyen des sous-étapes — ' + pct + ' %';
+        // barres des phases = moyenne des % de leurs sous-étapes
+        flat.forEach((r, i) => {
+          if (!r.isGroup) return;
+          const gp = etapeGroupePct(etapesDef, arr, i);
+          const b = $('.bar-g[data-g="' + i + '"]', view);
+          if (b) b.style.width = (gp != null ? gp : 0) + '%';
+          const l = $('.bar-g-label[data-g="' + i + '"]', view);
+          if (l) l.textContent = etapeGroupeLabel(gp);
+        });
         toast('✅ Étape enregistrée — avancement ' + pct + ' %');
       };
-      $$('.et-etat, .et-date, .et-pct', view).forEach(el => {
+      $$('.et-etat, .et-date, .et-pct, .et-d0, .et-df', view).forEach(el => {
         el.addEventListener('change', () => saveEtape(Number(el.dataset.i)));
       });
     }
@@ -1154,6 +1189,9 @@ function formEditView(defId, existingId) {
     const rec = existingId ? await DB.get(def.store, existingId) : null;
     if (existingId && !rec) { view.innerHTML = `<div class="empty">Enregistrement introuvable.</div>`; return; }
     const values = rec ? { ...rec.values } : {};
+    // migration : ancien champ "etapes" plat -> structure groupée = on repart à zéro
+    const etapesDefE = def.fields.find(f => f.type === 'etapes');
+    if (etapesDefE && etapesDefE.groupes && Array.isArray(values.etapes)) values.etapes = null;
     if (rec && rec.values.contactNom && !rec.values.contacts) {
       values.contacts = [{ nom: rec.values.contactNom || '', role: '', tel: rec.values.contactTel || '', mail: rec.values.contactMail || '' }];
     }
@@ -1647,14 +1685,19 @@ const PREISO_TABLE = [
 
 function preisoSvg(t, gaine) {
   const cx = 135, cy = 150, maxR = 112;
-  const k = maxR / (gaine / 2);
-  const rG = gaine / 2 * k, rA = t.da / 2 * k, rI = t.di / 2 * k;
+  // Coupe proportionnée : tube acier bien lisible (vraies proportions acier/intérieur),
+  // anneau d'isolant PUR aplati (épaisseur réelle affichée à côté, mais dessin plafonné)
+  const rA = maxR * 0.58;
+  const rI = rA * (t.di / t.da);
+  const epPx = Math.max(12, Math.min(30, (gaine - t.da) / 2 * 0.35));
+  const rG = rA + epPx;
   const epIso = ((gaine - t.da) / 2).toFixed(1);
+  // angles ordonnés du haut vers le bas = étiquettes du haut vers le bas : les traits ne se croisent plus
   const labels = [
-    { r: rG,           a: -42, y: 42,  text: `Ø ext. gaine PE : ${gaine} mm` },
-    { r: (rG + rA) / 2, a: -16, y: 102, text: `Ép. isolant PUR : ${epIso} mm` },
-    { r: rA,           a: 16,  y: 198, text: `Ø ext. tube acier : ${t.da} mm (ép. ${t.epAcier} mm)` },
-    { r: rI,           a: 42,  y: 258, text: `Ø intérieur : ${t.di} mm` },
+    { r: rG,           a: 42,  y: 42,  text: `Ø ext. gaine PE : ${gaine} mm` },
+    { r: (rG + rA) / 2, a: 16,  y: 102, text: `Ép. isolant PUR : ${epIso} mm` },
+    { r: rA,           a: -16, y: 198, text: `Ø ext. tube acier : ${t.da} mm (ép. ${t.epAcier} mm)` },
+    { r: rI,           a: -42, y: 258, text: `Ø intérieur : ${t.di} mm` },
   ];
   const lines = labels.map(L => {
     const rad = L.a * Math.PI / 180;
@@ -1672,7 +1715,6 @@ function preisoSvg(t, gaine) {
     <circle cx="${cx}" cy="${cy}" r="${rI.toFixed(1)}" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.5"/>
     <circle cx="${cx}" cy="${cy}" r="${(rI + 2).toFixed(1)}" fill="#ffffff"/>
     ${lines}
-    <text x="${cx}" y="${cy + maxR + 18}" font-size="11" fill="#888" text-anchor="middle">coupe à l'échelle — ${t.dn}</text>
   </svg>`;
 }
 
@@ -1796,5 +1838,4 @@ window.addEventListener('hashchange', router);
 })();
 
 initTheme();
-initLock();
 router();
