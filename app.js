@@ -1058,21 +1058,23 @@ function formReadView(defId, id) {
         const total = (f.etapes || []).length;
         const done = arr.filter(x => x && x.etat === 'fait').length;
         const pct = total ? Math.round(done / total * 100) : 0;
-        let rows = '';
-        (f.etapes || []).forEach((e, i) => {
+        const rows = (f.etapes || []).map((e, i) => {
           const s = arr[i] || {};
-          if (!s.etat && !s.date && s.pct == null) return;
-          rows += '<tr><td colspan="2"><strong>' + esc(e.n) + '</strong>' +
-            (e.g ? ' <span class="small muted">· ' + esc(e.g) + '</span>' : '') +
-            ' — ' + (s.etat === 'fait' ? '✔ Terminé' : s.etat === 'cours' ? '⏳ En cours' : 'à faire') +
-            (s.date ? ' — ' + esc(s.date) : '') +
-            (s.pct != null ? ' — <strong>' + esc(s.pct) + ' %</strong>' : (e.pct ? ' — % non renseigné' : '')) +
-            '</td></tr>';
-        });
-        return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + '</th></tr>' +
-          '<tr><td colspan="2"><div class="bar"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
-          '<span class="small muted">' + done + '/' + total + ' étapes terminées — ' + pct + ' %</span></td></tr>' +
-          (rows || '<tr><td colspan="2" class="muted">Aucune étape renseignée.</td></tr>');
+          return `<tr data-i="${i}">
+            <td><strong>${esc(e.n)}</strong>${e.g ? ` <span class="small muted">· ${esc(e.g)}</span>` : ''}</td>
+            <td style="width:150px"><select class="et-etat" data-i="${i}">
+              <option value="">— à faire —</option>
+              <option value="cours" ${s.etat === 'cours' ? 'selected' : ''}>⏳ En cours</option>
+              <option value="fait" ${s.etat === 'fait' ? 'selected' : ''}>✔ Terminé</option>
+            </select></td>
+            <td style="width:150px"><input type="date" class="et-date" data-i="${i}" value="${esc(s.date || '')}"></td>
+            <td style="width:110px">${e.pct ? `<input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="%">` : ''}</td>
+          </tr>`;
+        }).join('');
+        return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + ' — <span class="small" style="font-weight:normal">modifiable ici, enregistré automatiquement</span></th></tr>' +
+          '<tr><td colspan="2"><div class="bar"><div class="bar-fill" id="bar-etapes" style="width:' + pct + '%"></div></div>' +
+          '<span class="small muted" id="bar-etapes-label">' + done + '/' + total + ' étapes terminées — ' + pct + ' %</span></td></tr>' +
+          '<tr><td colspan="2" style="padding:0"><table class="pv" style="margin:0"><tr><th>Étape</th><th>État</th><th>Date</th><th>%</th></tr>' + rows + '</table></td></tr>';
       }
       if (f.type === 'photos') {
         const arr = Array.isArray(v) ? v : [];
@@ -1113,6 +1115,33 @@ function formReadView(defId, id) {
         location.hash = '#/' + listRoute;
       }
     };
+
+    // édition directe des étapes sur la page résumé (sans passer par « Modifier »)
+    const etapesDef = def.fields.find(f => f.type === 'etapes');
+    if (etapesDef) {
+      const saveEtape = async (i) => {
+        const se = $('.et-etat[data-i="' + i + '"]', view);
+        const sd = $('.et-date[data-i="' + i + '"]', view);
+        const sp = $('.et-pct[data-i="' + i + '"]', view);
+        const arr = Array.isArray(rec.values.etapes) ? rec.values.etapes : [];
+        const o = { etat: se ? se.value : '', date: sd ? sd.value : '', pct: sp && sp.value !== '' ? Number(sp.value) : null };
+        arr[i] = (o.etat || o.date || o.pct != null) ? o : null;
+        rec.values.etapes = arr;
+        rec.updatedAt = new Date().toISOString();
+        await DB.put(def.store, rec);
+        const total = etapesDef.etapes.length;
+        const done = arr.filter(x => x && x.etat === 'fait').length;
+        const pct = Math.round(done / total * 100);
+        const bar = $('#bar-etapes', view);
+        if (bar) bar.style.width = pct + '%';
+        const lab = $('#bar-etapes-label', view);
+        if (lab) lab.textContent = done + '/' + total + ' étapes terminées — ' + pct + ' %';
+        toast('✅ Étape enregistrée — avancement ' + pct + ' %');
+      };
+      $$('.et-etat, .et-date, .et-pct', view).forEach(el => {
+        el.addEventListener('change', () => saveEtape(Number(el.dataset.i)));
+      });
+    }
   };
 }
 
