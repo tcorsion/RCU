@@ -230,8 +230,9 @@ Routes.accueil = async function () {
   // ---- données du tableau de bord ----
   let ncTotal = 0;
   for (const r of insp) ncTotal += computeStats(r).nc;
-  const etats = {};
-  for (const p of projets) { const e = p.values?.etat || 'Non renseigné'; etats[e] = (etats[e] || 0) + 1; }
+  // avancement moyen des projets (champ "etapes" de la fiche projet)
+  const pcts = projets.map(p => etapesPctOf(data.forms.projet, p.values)).filter(x => x != null);
+  const avProjet = pcts.length ? Math.round(pcts.reduce((s, x) => s + x, 0) / pcts.length) : null;
   // avancement moyen : dernier point d'avancement de chaque projet
   const lastAvByProjet = {};
   for (const a of avancements) {
@@ -272,7 +273,7 @@ Routes.accueil = async function () {
         <div class="stat"><span class="n">${marquages.length}</span><span class="l">marquage(s)</span></div>
         <div class="stat"><span class="n">${avMoyen !== null ? avMoyen + ' %' : '—'}</span><span class="l">avancement moyen</span></div>
       </div>
-      ${Object.keys(etats).length ? `<p class="small muted" style="margin:8px 0 0">Projets par état : ${Object.entries(etats).map(([e, n]) => esc(e) + ' : ' + n).join(' · ')}</p>` : ''}
+      ${avProjet !== null ? `<p class="small muted" style="margin:8px 0 0">📈 Avancement moyen des projets : <strong>${avProjet} %</strong></p>` : ''}
       ${mes.length ? `<p class="small" style="margin:6px 0 0">🚀 Prochaines mises en service : ${mes.map(p => `<a href="#/projets/voir/${encodeURIComponent(p.id)}">${esc(p.values.nom || 'Projet')}</a> — ${esc(p.values.dateMES)}`).join(' · ')}</p>` : ''}
     </div>
 
@@ -756,6 +757,25 @@ function fieldHtml(f, val, projets) {
           </div>
         </div>`).join('') + `</div>`;
     }
+    case 'etapes': {
+      const cur = Array.isArray(v) ? v : [];
+      const rows = (f.etapes || []).map((e, i) => {
+        const s = cur[i] || {};
+        return `<div class="etape" data-i="${i}" style="border-top:1px dashed var(--line);padding-top:6px;margin-bottom:6px">
+          <label>${esc(e.n)}${e.g ? ` <span class="small muted">· ${esc(e.g)}</span>` : ''}</label>
+          <div class="grid2">
+            <select class="et-etat" data-i="${i}">
+              <option value="">— à faire —</option>
+              <option value="cours" ${s.etat === 'cours' ? 'selected' : ''}>⏳ En cours</option>
+              <option value="fait" ${s.etat === 'fait' ? 'selected' : ''}>✔ Terminé</option>
+            </select>
+            <input type="date" class="et-date" data-i="${i}" value="${esc(s.date || '')}" title="Date (prévue ou réalisée)">
+            ${e.pct ? `<input type="number" min="0" max="100" class="et-pct" data-i="${i}" value="${s.pct != null ? esc(s.pct) : ''}" placeholder="Avancement %">` : ''}
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="card"><h3>${lab}</h3>${rows}</div>`;
+    }
     case 'photos': {
       const arr = Array.isArray(v) ? v : [];
       return `<div class="field"><label>${lab}</label>
@@ -795,6 +815,21 @@ function readField(f) {
     });
     return out;
   }
+  if (f.type === 'etapes') {
+    const out = [];
+    for (let i = 0; i < (f.etapes || []).length; i++) {
+      const se = $('.et-etat[data-i="' + i + '"]');
+      const sd = $('.et-date[data-i="' + i + '"]');
+      const sp = $('.et-pct[data-i="' + i + '"]');
+      const o = {
+        etat: se ? se.value : '',
+        date: sd ? sd.value : '',
+        pct: sp && sp.value !== '' ? Number(sp.value) : null,
+      };
+      out[i] = (o.etat || o.date || o.pct != null) ? o : null;
+    }
+    return out;
+  }
   if (f.type === 'photos') {
     const el = $('#fld-' + f.id);
     if (!el) return [];
@@ -822,6 +857,15 @@ function listRouteOf(def) {
   return def.listRoute || (def.id === 'projet' ? 'projets' : 'avancement');
 }
 
+/* % d'avancement d'un enregistrement ayant un champ "etapes" (ex. fiche projet) */
+function etapesPctOf(def, values) {
+  const f = (def.fields || []).find(x => x.type === 'etapes');
+  if (!f || !f.etapes || !f.etapes.length) return null;
+  const arr = Array.isArray(values && values.etapes) ? values.etapes : [];
+  const done = arr.filter(x => x && x.etat === 'fait').length;
+  return Math.round(done / f.etapes.length * 100);
+}
+
 /* ---------- Liste (projets ou avancement) ---------- */
 function listView(defId) {
   return async function () {
@@ -847,7 +891,10 @@ function listView(defId) {
         ${filtered.length ? `<div class="list">${filtered.map(it => {
           const title = formTitleOf(def, it.values);
           let meta = fmtDate(it.createdAt);
-          if (def.id === 'projet') meta = [it.values.ville, it.values.etat].filter(Boolean).join(' · ') || meta;
+          if (def.id === 'projet') {
+            const pct = etapesPctOf(def, it.values);
+            meta = [it.values.ville, pct != null ? 'avancement ' + pct + ' %' : ''].filter(Boolean).join(' · ') || meta;
+          }
           if (def.id === 'avancement') {
             const pn = it.values.projet ? (projets.find(p => p.id === it.values.projet)?.values?.nom || it.values.projet) : '';
             meta = [it.values.date, pn, it.values.avancementGlobal != null ? it.values.avancementGlobal + ' %' : ''].filter(Boolean).join(' · ');
@@ -1018,6 +1065,27 @@ function formReadView(defId, id) {
           ? Object.entries(v).map(([p, x]) => '<tr><td>' + esc(p) + '</td><td style="width:70px;text-align:right">' + (x.pct != null ? esc(x.pct) + ' %' : '—') + '</td><td>' + esc(x.com || '') + '</td></tr>').join('')
           : '';
         return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + '</th></tr>' + (postes || '<tr><td colspan="2" class="muted">—</td></tr>');
+      }
+      if (f.type === 'etapes') {
+        const arr = Array.isArray(v) ? v : [];
+        const total = (f.etapes || []).length;
+        const done = arr.filter(x => x && x.etat === 'fait').length;
+        const pct = total ? Math.round(done / total * 100) : 0;
+        let rows = '';
+        (f.etapes || []).forEach((e, i) => {
+          const s = arr[i] || {};
+          if (!s.etat && !s.date && s.pct == null) return;
+          rows += '<tr><td colspan="2"><strong>' + esc(e.n) + '</strong>' +
+            (e.g ? ' <span class="small muted">· ' + esc(e.g) + '</span>' : '') +
+            ' — ' + (s.etat === 'fait' ? '✔ Terminé' : s.etat === 'cours' ? '⏳ En cours' : 'à faire') +
+            (s.date ? ' — ' + esc(s.date) : '') +
+            (s.pct != null ? ' — <strong>' + esc(s.pct) + ' %</strong>' : (e.pct ? ' — % non renseigné' : '')) +
+            '</td></tr>';
+        });
+        return '<tr><th colspan="2" style="background:var(--orange-light)">' + esc(f.label) + '</th></tr>' +
+          '<tr><td colspan="2"><div class="bar"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+          '<span class="small muted">' + done + '/' + total + ' étapes terminées — ' + pct + ' %</span></td></tr>' +
+          (rows || '<tr><td colspan="2" class="muted">Aucune étape renseignée.</td></tr>');
       }
       if (f.type === 'photos') {
         const arr = Array.isArray(v) ? v : [];
