@@ -373,3 +373,8 @@ html.dark .seg button { background: var(--card); }
 /* titres de section des formulaires (ex. CR marquage-piquetage) */
 .sec-title{grid-column:1/-1;margin:14px 0 6px;padding-bottom:4px;border-bottom:2px solid var(--orange);font-size:1.05rem}
 
+
+/* barre de progression (étapes du projet) */
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:4px}
+.bar-fill{height:100%;background:var(--ok);border-radius:6px;transition:width .2s}
+
