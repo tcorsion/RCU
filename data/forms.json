@@ -62,37 +62,6 @@
       { "id": "remarques", "label": "Remarques", "type": "textarea" }
     ]
   },
-  "avancement": {
-    "id": "avancement",
-    "store": "avancements",
-    "ico": "🚧",
-    "title": "Point d'avancement des travaux",
-    "desc": "Faire le point à une date donnée : avancement par poste, blocages, prochaines étapes.",
-    "listTitle": "date",
-    "listPlural": "points d'avancement",
-    "fields": [
-      { "id": "projet", "label": "Projet concerné", "type": "select-projets", "placeholder": "Choisir un projet enregistré…" },
-      { "id": "projetLibre", "label": "…ou projet non enregistré (texte libre)", "type": "text" },
-      { "id": "date", "label": "Date du point", "type": "date", "required": true },
-      { "id": "redacteur", "label": "Rédacteur", "type": "text" },
-      { "id": "avancementGlobal", "label": "Avancement global (%)", "type": "number" },
-      { "id": "postes", "label": "Avancement par poste", "type": "postes", "postes": [
-        "Terrassement / voirie",
-        "Génie civil (chambres, caniveaux)",
-        "Fourniture canalisations",
-        "Pose canalisations réseau",
-        "Raccordement primaire (traversée paroi)",
-        "Sous-station — fourniture & pose",
-        "Électricité / régulation / comptage",
-        "Essais & réception (OPR)",
-        "Mise en service"
-      ] },
-      { "id": "blocages", "label": "Points bloquants / aléas", "type": "textarea", "placeholder": "Ce qui bloque, pourquoi, depuis quand…" },
-      { "id": "actions", "label": "Prochaines actions (quoi, qui, pour quand)", "type": "textarea" },
-      { "id": "photos", "label": "Photos du chantier", "type": "photos" },
-      { "id": "remarques", "label": "Remarques diverses", "type": "textarea" }
-    ]
-  },
   "marquage": {
     "id": "marquage",
     "store": "marquages",

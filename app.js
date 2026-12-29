@@ -223,7 +223,6 @@ Routes.accueil = async function () {
   const data = await loadData();
   const insp = await DB.all('inspections');
   const projets = await DB.all('projets');
-  const avancements = await DB.all('avancements');
   const marquages = await DB.all('marquages');
   const last = insp.slice(0, 3);
 
@@ -233,14 +232,6 @@ Routes.accueil = async function () {
   // avancement moyen des projets (champ "etapes" de la fiche projet)
   const pcts = projets.map(p => etapesPctOf(data.forms.projet, p.values)).filter(x => x != null);
   const avProjet = pcts.length ? Math.round(pcts.reduce((s, x) => s + x, 0) / pcts.length) : null;
-  // avancement moyen : dernier point d'avancement de chaque projet
-  const lastAvByProjet = {};
-  for (const a of avancements) {
-    const pid = a.values?.projet || a.values?.projetLibre || '(sans projet)';
-    if (!lastAvByProjet[pid] || (a.values?.date || '') >= (lastAvByProjet[pid].values?.date || '')) lastAvByProjet[pid] = a;
-  }
-  const avs = Object.values(lastAvByProjet).map(a => a.values?.avancementGlobal).filter(x => x !== null && x !== undefined && x !== '');
-  const avMoyen = avs.length ? Math.round(avs.reduce((s, x) => s + Number(x), 0) / avs.length) : null;
   const today = new Date().toISOString().slice(0, 10);
   const mes = projets
     .filter(p => p.values?.dateMES && p.values.dateMES >= today)
@@ -249,8 +240,7 @@ Routes.accueil = async function () {
 
   const descs = {
     accueil: "Vue d'ensemble de l'application",
-    projets: `${projets.length} fiche(s) projet — retrouver toutes les infos d'un chantier`,
-    avancement: `${avancements.length} point(s) d'avancement des travaux`,
+    projets: `${projets.length} fiche(s) projet — infos + étapes d'avancement du chantier`,
     marquages: `${marquages.length} CR de marquage-piquetage enregistré(s)`,
     connaissances: `${data.docs.length} documents + ${data.fiches.length} fiches de synthèse, hors-ligne`,
     inspection: `Check-list de sous-station à remplir sur le terrain + ${insp.length} rapport(s) d'inspection enregistré(s)`,
@@ -261,7 +251,7 @@ Routes.accueil = async function () {
     <h2 class="page-title">Bienvenue</h2>
     <p class="page-sub">Ta base de connaissances chauffage urbain et tes outils de terrain, même sans réseau.</p>
 
-    <input id="global-search" class="search" type="search" placeholder="🔍 Rechercher partout : documents, fiches, projets, avancements, inspections…">
+    <input id="global-search" class="search" type="search" placeholder="🔍 Rechercher partout : documents, fiches, projets, marquages, inspections…">
     <div id="global-results"></div>
 
     <div class="card dash">
@@ -271,9 +261,8 @@ Routes.accueil = async function () {
         <div class="stat"><span class="n" style="color:var(--ko)">${ncTotal}</span><span class="l">non-conformité(s)</span></div>
         <div class="stat"><span class="n">${projets.length}</span><span class="l">projet(s)</span></div>
         <div class="stat"><span class="n">${marquages.length}</span><span class="l">marquage(s)</span></div>
-        <div class="stat"><span class="n">${avMoyen !== null ? avMoyen + ' %' : '—'}</span><span class="l">avancement moyen</span></div>
+        <div class="stat"><span class="n">${avProjet !== null ? avProjet + ' %' : '—'}</span><span class="l">avancement moyen des projets</span></div>
       </div>
-      ${avProjet !== null ? `<p class="small muted" style="margin:8px 0 0">📈 Avancement moyen des projets : <strong>${avProjet} %</strong></p>` : ''}
       ${mes.length ? `<p class="small" style="margin:6px 0 0">🚀 Prochaines mises en service : ${mes.map(p => `<a href="#/projets/voir/${encodeURIComponent(p.id)}">${esc(p.values.nom || 'Projet')}</a> — ${esc(p.values.dateMES)}`).join(' · ')}</p>` : ''}
     </div>
 
@@ -317,7 +306,7 @@ Routes.accueil = async function () {
   // recherche globale
   const gs = $('#global-search', view);
   const gr = $('#global-results', view);
-  if (gs && gr) gs.addEventListener('input', () => renderGlobalSearch(gs.value.trim().toLowerCase(), gr, { insp, projets, avancements, marquages, data }));
+  if (gs && gr) gs.addEventListener('input', () => renderGlobalSearch(gs.value.trim().toLowerCase(), gr, { insp, projets, marquages, data }));
 
   // carte PIN
   renderPinZone();
@@ -354,11 +343,10 @@ function computeStats(r) {
 /* ---------- recherche globale (accueil) ---------- */
 function renderGlobalSearch(q, container, ctx) {
   if (!q) { container.innerHTML = ''; return; }
-  const { insp, projets, avancements, marquages, data } = ctx;
+  const { insp, projets, marquages, data } = ctx;
   const docs = data.docs.filter(d => (d.title + ' ' + (d.desc || '') + ' ' + (d.tags || '')).toLowerCase().includes(q));
   const fiches = data.fiches.filter(f => (f.title + ' ' + f.tags + ' ' + f.body.replace(/<[^>]+>/g, ' ')).toLowerCase().includes(q));
   const pr = projets.filter(p => (p.title || '').toLowerCase().includes(q) || JSON.stringify(p.values || {}).toLowerCase().includes(q));
-  const av = avancements.filter(a => (a.title || '').toLowerCase().includes(q) || JSON.stringify(a.values || {}).toLowerCase().includes(q));
   const ins = insp.filter(r => (r.header?.site || '').toLowerCase().includes(q) || (r.header?.projetNom || '').toLowerCase().includes(q) || JSON.stringify(r.answers || {}).toLowerCase().includes(q));
   const mq = (marquages || []).filter(m => (m.title || '').toLowerCase().includes(q) || JSON.stringify(m.values || {}).toLowerCase().includes(q));
   const sect = (label, items) => items.length ? `<h4 class="gs-sect">${label} (${items.length})</h4><div class="list" style="margin-bottom:14px">${items.join('')}</div>` : '';
@@ -366,10 +354,9 @@ function renderGlobalSearch(q, container, ctx) {
     sect('📄 Documents', docs.map(d => `<a class="list-item" href="docs/${encodeURIComponent(d.file)}" target="_blank" rel="noopener"><span class="doc-ico">${d.icon || '📄'}</span><span class="grow"><span class="title">${esc(d.title)}</span><br><span class="meta">${esc(d.tags || '')}</span></span><span class="badge na">PDF</span></a>`)) +
     sect('📝 Fiches de synthèse', fiches.map(f => `<a class="list-item" href="#/fiche/${encodeURIComponent(f.id)}"><span class="doc-ico">📝</span><span class="grow"><span class="title">${esc(f.title)}</span><br><span class="meta">${esc(f.tags || '')}</span></span></a>`)) +
     sect('📁 Projets', pr.map(p => `<a class="list-item" href="#/projets/voir/${encodeURIComponent(p.id)}"><span class="doc-ico">📁</span><span class="grow"><span class="title">${esc(p.values?.nom || p.title || p.id)}</span><br><span class="meta">${[p.values?.ville, p.values?.etat].filter(Boolean).map(esc).join(' · ')}</span></span></a>`)) +
-    sect('🚧 Avancements', av.map(a => `<a class="list-item" href="#/avancement/voir/${encodeURIComponent(a.id)}"><span class="doc-ico">🚧</span><span class="grow"><span class="title">${esc(a.title || 'Point d\'avancement')}</span><br><span class="meta">${esc(a.values?.date || '')}</span></span></a>`)) +
     sect('🦺 Inspections', ins.map(r => renderInspItem(r))) +
     sect('📍 Marquages', mq.map(m => `<a class="list-item" href="#/marquages/voir/${encodeURIComponent(m.id)}"><span class="doc-ico">📍</span><span class="grow"><span class="title">${esc(m.title || 'CR marquage')}</span><br><span class="meta">${esc(m.values?.lieu || '').split('\n')[0]}</span></span></a>`));
-  if (!docs.length && !fiches.length && !pr.length && !av.length && !ins.length && !mq.length) {
+  if (!docs.length && !fiches.length && !pr.length && !ins.length && !mq.length) {
     container.innerHTML = `<div class="empty"><span class="ico">🔍</span>Aucun résultat pour « ${esc(q)} ».</div>`;
   }
 }
@@ -1258,10 +1245,6 @@ Routes.projets = listView('projet');
 Routes['projets/nouveau'] = function (id) { return formEditView('projet', id || null)(); };
 Routes['projets/voir'] = function (id) { return formReadView('projet', id)(); };
 
-Routes.avancement = listView('avancement');
-Routes['avancement/nouveau'] = function (id) { return formEditView('avancement', id || null)(); };
-Routes['avancement/voir'] = function (id) { return formReadView('avancement', id)(); };
-
 Routes.marquages = listView('marquage');
 Routes['marquages/nouveau'] = function (id) { return formEditView('marquage', id || null)(); };
 Routes['marquages/voir'] = function (id) { return formReadView('marquage', id)(); };
@@ -1714,7 +1697,6 @@ Routes['tube-preisole'] = async function () {
 const TABS = [
   { route: 'accueil', ico: '🏠', label: 'Accueil' },
   { route: 'projets', ico: '📁', label: 'Projets' },
-  { route: 'avancement', ico: '🚧', label: 'Avancement' },
   { route: 'marquages', ico: '📍', label: 'Marquage' },
   { route: 'connaissances', ico: '📚', label: 'Connaissances' },
   { route: 'inspection', ico: '🦺', label: 'Inspection SST', cta: true },
@@ -1747,9 +1729,6 @@ async function router() {
     else if (route === 'projets' && !params[0]) await Routes.projets();
     else if (route === 'projets' && params[0] === 'nouveau') await Routes['projets/nouveau'](params[1]);
     else if (route === 'projets' && params[0] === 'voir') await Routes['projets/voir'](decodeURIComponent(params[1] || ''));
-    else if (route === 'avancement' && !params[0]) await Routes.avancement();
-    else if (route === 'avancement' && params[0] === 'nouveau') await Routes['avancement/nouveau'](params[1]);
-    else if (route === 'avancement' && params[0] === 'voir') await Routes['avancement/voir'](decodeURIComponent(params[1] || ''));
     else if (route === 'marquages' && !params[0]) await Routes.marquages();
     else if (route === 'marquages' && params[0] === 'nouveau') await Routes['marquages/nouveau'](params[1]);
     else if (route === 'marquages' && params[0] === 'voir') await Routes['marquages/voir'](decodeURIComponent(params[1] || ''));
